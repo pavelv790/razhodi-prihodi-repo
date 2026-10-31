@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
-import { getFirstDayOfMonth, getLastDayOfMonth, isValidDate } from "../utils/formatters";
+import { getFirstDayOfMonth, getLastDayOfMonth, isValidDate, formatDate } from "../utils/formatters";
 import DateInput from "./DateInput";
 
 const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilterCategories, isFiltered }) => {
@@ -40,11 +40,14 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
   };
 
   const handleSave = () => {
-    if (fromDate && !isValidDate(fromDate)) {
+    // Нулите се допълват след blur — тук и при запис (5/3/2024 → 05/03/2024, одит 2026-10, 4-15)
+    const from = formatDate(fromDate);
+    const to = formatDate(toDate);
+    if (from && !isValidDate(from)) {
       setDateError("Невалидна или непълна начална дата.");
       return;
     }
-    if (toDate && !isValidDate(toDate)) {
+    if (to && !isValidDate(to)) {
       setDateError("Невалидна или непълна крайна дата.");
       return;
     }
@@ -56,16 +59,16 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
       setDateError("Лимитите по категории не може да бъдат отрицателни числа.");
       return;
     }
-    if (fromDate && toDate && isValidDate(fromDate) && isValidDate(toDate)) {
-      const [fd, fm, fy] = fromDate.split("/").map(Number);
-      const [td, tm, ty] = toDate.split("/").map(Number);
+    if (from && to && isValidDate(from) && isValidDate(to)) {
+      const [fd, fm, fy] = from.split("/").map(Number);
+      const [td, tm, ty] = to.split("/").map(Number);
       if (new Date(fy, fm - 1, fd) > new Date(ty, tm - 1, td)) {
         setDateError("Началната дата не може да бъде след крайната.");
         return;
       }
     }
     setDateError("");
-    onSave({ totalLimit, categoryLimits, fromDate, toDate });
+    onSave({ totalLimit, categoryLimits, fromDate: from, toDate: to });
     onClose();
   };
 

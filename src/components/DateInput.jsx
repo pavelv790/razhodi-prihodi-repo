@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 
-const DateInput = ({ value, onChange, className, hasError }) => {
+// onComplete — само когато потребителят сам допише годината (не при допълването на нулите след blur),
+// за да може родителят да премести фокуса (одит 2026-10, 4-02)
+const DateInput = ({ value, onChange, onComplete, className, hasError }) => {
   const dayRef = useRef(null);
   const monthRef = useRef(null);
   const yearRef = useRef(null);
@@ -121,6 +123,7 @@ const DateInput = ({ value, onChange, className, hasError }) => {
     onChange(buildValue(newDay, month, val));
     if (val.length === 4) validateAndWarn(newDay, month, val);
     else setError("");
+    if (val.length === 4 && newDay && month) onComplete?.();
   };
 
   const handleDayKeyDown = (e) => {
@@ -145,10 +148,16 @@ const DateInput = ({ value, onChange, className, hasError }) => {
     setTimeout(() => {
       const active = document.activeElement;
       if (active === dayRef.current || active === monthRef.current || active === yearRef.current) return;
-      const paddedDay = day.length === 1 ? day.padStart(2, "0") : day;
-      const paddedMonth = month.length === 1 ? month.padStart(2, "0") : month;
-      if (paddedDay !== day || paddedMonth !== month) {
-        onChange(buildValue(paddedDay, paddedMonth, year));
+      // Стойностите — от самите полета, не от затварянето: blur може да дойде по време на въвеждането
+      // (фокусът се мести още при последната цифра на годината), преди новият рендер — старата година
+      // би презаписала въведената (одит 2026-10, 4-02)
+      const curDay = dayRef.current?.value ?? "";
+      const curMonth = monthRef.current?.value ?? "";
+      const curYear = yearRef.current?.value ?? "";
+      const paddedDay = curDay.length === 1 ? curDay.padStart(2, "0") : curDay;
+      const paddedMonth = curMonth.length === 1 ? curMonth.padStart(2, "0") : curMonth;
+      if (paddedDay !== curDay || paddedMonth !== curMonth) {
+        onChange(buildValue(paddedDay, paddedMonth, curYear));
       }
     }, 0);
   };

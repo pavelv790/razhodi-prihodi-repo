@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { X, Plus, Trash2, Edit2, Check, RefreshCw } from "lucide-react";
-import { getTodayString, isValidDate } from "../utils/formatters";
+import { getTodayString, isValidDate, formatDate } from "../utils/formatters";
 import DateInput from "./DateInput";
 import { getCustomDays } from "../hooks/useRecurring";
 
@@ -55,12 +55,15 @@ const RecurringModal = ({
     if (submittingRef.current) return;
     if (!form.category.trim()) { setError("Изберете категория."); return; }
     if (!form.variableAmount && (!form.amount || isNaN(Number(form.amount)) || Number(form.amount) <= 0)) { setError("Въведете валидна сума."); return; }
-    if (!form.startDate || !isValidDate(form.startDate)) { setError("Въведете валидна начална дата (ДД/ММ/ГГГГ)."); return; }
-    if (form.endDate && !isValidDate(form.endDate)) { setError("Въведете валидна крайна дата (ДД/ММ/ГГГГ) или я оставете празна."); return; }
+    // Нулите се допълват след blur — тук и при запис (5/3/2024 → 05/03/2024, одит 2026-10, 4-15)
+    const startDate = formatDate(form.startDate);
+    const endDate = formatDate(form.endDate);
+    if (!startDate || !isValidDate(startDate)) { setError("Въведете валидна начална дата (ДД/ММ/ГГГГ)."); return; }
+    if (endDate && !isValidDate(endDate)) { setError("Въведете валидна крайна дата (ДД/ММ/ГГГГ) или я оставете празна."); return; }
     if (form.period === "custom" && (!form.customDays || !Number.isInteger(Number(form.customDays)) || Number(form.customDays) < 1)) { setError("Брой дни трябва да е цяло число, не по-малко от 1."); return; }
-    if (form.endDate && form.startDate && form.endDate.length === 10 && form.startDate.length === 10) {
-      const [ed, em, ey] = form.endDate.split("/").map(Number);
-      const [sd, sm, sy] = form.startDate.split("/").map(Number);
+    if (endDate && startDate) {
+      const [ed, em, ey] = endDate.split("/").map(Number);
+      const [sd, sm, sy] = startDate.split("/").map(Number);
       const end = new Date(ey, em - 1, ed);
       const start = new Date(sy, sm - 1, sd);
       if (end < start) { setError("Крайната дата не може да е преди началната."); return; }
@@ -72,8 +75,8 @@ const RecurringModal = ({
       amount: form.variableAmount ? 0 : parseFloat(Number(form.amount).toFixed(2)),
       variableAmount: form.variableAmount || false,
       description: form.description.trim(),
-      startDate: form.startDate,
-      endDate: form.endDate || null,
+      startDate,
+      endDate: endDate || null,
       period: form.period,
       customDays: form.period === "custom" ? Number(form.customDays) : 1,
     };
