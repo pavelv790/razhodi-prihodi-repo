@@ -141,6 +141,16 @@ const buildChartData = (transactions, mode, rollingMonths, categories = []) => {
   });
 };
 
+const PIE_OTHERS = "Други";
+const PIE_THRESHOLD_MAX = 50;
+
+// Записаният праг се свежда до 0–50 (стара стойност над 50 от преди проверката — одит 2026-10, 5-11)
+const readSavedPieThreshold = () => {
+  const saved = parseFloat(localStorage.getItem("pie_threshold"));
+  if (isNaN(saved) || saved < 0) return 3;
+  return Math.min(saved, PIE_THRESHOLD_MAX);
+};
+
 const buildPieData = (transactions, type, threshold) => {
   const filtered = transactions.filter((t) => t.type === type);
   const total = filtered.reduce((s, t) => s + Number(t.amount), 0);
@@ -158,13 +168,16 @@ const buildPieData = (transactions, type, threshold) => {
   }));
 
   const thresholdPct = threshold || 0;
-  const main = entries.filter((e) => e.percent >= thresholdPct);
-  const others = entries.filter((e) => e.percent < thresholdPct);
+  // Истинска категория „Други“ влиза в общата питка „Други“ — иначе в диаграмата и легендата има два реда
+  // с едно име (одит 2026-10, 5-11)
+  const isOthers = (e) => e.percent < thresholdPct || e.name === PIE_OTHERS;
+  const main = entries.filter((e) => !isOthers(e));
+  const others = entries.filter(isOthers);
 
   if (others.length > 0) {
     const othersSum = others.reduce((s, e) => s + e.value, 0);
     main.push({
-      name: "Други",
+      name: PIE_OTHERS,
       value: Math.round(othersSum * 100) / 100,
       percent: (othersSum / total) * 100,
     });
@@ -219,16 +232,13 @@ const ChartsModal = ({
   const [isCalculating, setIsCalculating] = useState(false);
   const [activePieIndex, setActivePieIndex] = useState(null);
   const [pieType, setPieType] = useState("expense");
-  const [pieThreshold, setPieThreshold] = useState(() => {
-    const saved = localStorage.getItem("pie_threshold");
-    return saved !== null ? parseFloat(saved) : 3;
-  });
+  const [pieThreshold, setPieThreshold] = useState(readSavedPieThreshold);
   const [tooltipData, setTooltipData] = useState(null);
   const tooltipTimeoutRef = useRef(null);
-  const [pieThresholdInput, setPieThresholdInput] = useState(() => {
-    const saved = localStorage.getItem("pie_threshold");
-    return saved !== null ? saved : "3";
-  });
+  const [pieThresholdInput, setPieThresholdInput] = useState(() => String(readSavedPieThreshold()));
+  const pieThresholdValue = parseFloat(pieThresholdInput);
+  const pieThresholdInvalid = pieThresholdInput !== "" &&
+    (isNaN(pieThresholdValue) || pieThresholdValue < 0 || pieThresholdValue > PIE_THRESHOLD_MAX);
 
   const data = isFiltered ? filteredTransactions : transactions;
   
@@ -399,19 +409,27 @@ useEffect(() => {
                   <input
                     type="number"
                     min="0"
-                    max="50"
+                    max={PIE_THRESHOLD_MAX}
                     value={pieThresholdInput}
                     onChange={(e) => {
                       setPieThresholdInput(e.target.value);
                       const v = parseFloat(e.target.value);
-                      if (!isNaN(v) && v >= 0) {
+                      if (!isNaN(v) && v >= 0 && v <= PIE_THRESHOLD_MAX) {
                         setPieThreshold(v);
-                        localStorage.setItem("pie_threshold", String(v));
+                        try { localStorage.setItem("pie_threshold", String(v)); } catch { /* няма място/недостъпно — прагът важи само сега */ }
                       }
                     }}
-                    className="w-14 text-center text-sm border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-orange-300"
+                    onBlur={() => setPieThresholdInput(String(pieThreshold))}
+                    className={`w-14 text-center text-sm border rounded-lg px-2 py-1 focus:outline-none focus:ring-2 ${
+                      pieThresholdInvalid
+                        ? "border-red-400 bg-red-50 focus:ring-red-300"
+                        : "border-gray-200 focus:ring-orange-300"
+                    }`}
                   />
                   <span className="text-xs text-gray-500">% → "Други"</span>
+                  {pieThresholdInvalid && (
+                    <span className="text-xs text-red-500">Въведете число от 0 до {PIE_THRESHOLD_MAX}</span>
+                  )}
                 </div>
               </div>
               <p className="text-xs text-gray-400 mb-3">💡 Докосни категория от списъка за да я откроиш или плъзни върху сегмент от графиката за детайли</p>
