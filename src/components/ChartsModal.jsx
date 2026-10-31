@@ -222,6 +222,20 @@ const ChartsModal = ({
   
   const [chartData, setChartData] = useState(null);
 
+  // „Изчисляване…“ се вдига само при реална смяна на режима: ефектът по-долу сваля индикатора при промяна
+  // на viewMode/rollingSubMode, а натискане на вече активния бутон не сменя нищо и индикаторът оставаше
+  // завинаги (одит 2026-10, 5-1)
+  const changeViewMode = (mode) => {
+    if (mode === viewMode) return;
+    setIsCalculating(true);
+    setViewMode(mode);
+  };
+  const changeRollingSubMode = (mode) => {
+    if (mode === rollingSubMode) return;
+    setIsCalculating(true);
+    setRollingSubMode(mode);
+  };
+
 useEffect(() => {
   setIsCalculating(true);
   const timer = setTimeout(() => {
@@ -273,7 +287,7 @@ useEffect(() => {
         {/* Режим */}
         <div className="px-5 pt-4 flex gap-2 flex-wrap flex-shrink-0 items-center">
           <button
-            onClick={() => { setIsCalculating(true); setViewMode("overall"); }}
+            onClick={() => changeViewMode("overall")}
             className={`px-3 py-1.5 rounded-xl text-sm font-medium transition ${
               viewMode === "overall" ? "bg-blue-500 text-white" : "bg-blue-50 text-blue-500 hover:bg-blue-100"
             }`}
@@ -281,7 +295,7 @@ useEffect(() => {
             Общо
           </button>
           <button
-            onClick={() => { setIsCalculating(true); setViewMode("rolling"); }}
+            onClick={() => changeViewMode("rolling")}
             className={`px-3 py-1.5 rounded-xl text-sm font-medium transition ${
               viewMode === "rolling" ? "bg-emerald-500 text-white" : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
             }`}
@@ -294,7 +308,7 @@ useEffect(() => {
             </p>
           )}
           <button
-            onClick={() => { setIsCalculating(true); setViewMode("pie"); }}
+            onClick={() => changeViewMode("pie")}
             className={`px-3 py-1.5 rounded-xl text-sm font-medium transition ${
               viewMode === "pie" ? "bg-orange-500 text-white" : "bg-orange-50 text-orange-500 hover:bg-orange-100"
             }`}
@@ -302,7 +316,7 @@ useEffect(() => {
             Pie chart
           </button>
           <button
-            onClick={() => { setIsCalculating(true); setViewMode("categories"); }}
+            onClick={() => changeViewMode("categories")}
             className={`px-3 py-1.5 rounded-xl text-sm font-medium transition ${
               viewMode === "categories" ? "bg-purple-500 text-white" : "bg-purple-50 text-purple-500 hover:bg-purple-100"
             }`}
@@ -315,7 +329,7 @@ useEffect(() => {
           <div className="px-5 pt-2 flex items-center gap-2 flex-shrink-0">
             <span className="text-xs text-gray-400 mr-1">↳ Покажи:</span>
             <button
-              onClick={() => { setIsCalculating(true); setRollingSubMode("overall"); }}
+              onClick={() => changeRollingSubMode("overall")}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
                 rollingSubMode === "overall"
                   ? "bg-emerald-600 text-white"
@@ -325,7 +339,7 @@ useEffect(() => {
               Rolling avg Общо
             </button>
             <button
-              onClick={() => { setIsCalculating(true); setRollingSubMode("categories"); }}
+              onClick={() => changeRollingSubMode("categories")}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
                 rollingSubMode === "categories"
                   ? "bg-emerald-600 text-white"
