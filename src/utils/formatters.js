@@ -11,11 +11,15 @@ export const formatDate = (dateStr) => {
   return `${day.padStart(2, "0")}/${month.padStart(2, "0")}/${year}`;
 };
 
+// Само пълна и реална дата (ден и месец с 1–2 цифри, година с 4); иначе null — непълната година
+// („31/12/20“) и несъществуващата дата („31/02/2024“) не се превръщат в друга дата (одит 2026-10, 4-05, 4-18)
 export const parseDate = (dateStr) => {
-  if (!dateStr) return null;
-  const [day, month, year] = dateStr.split("/");
-  if (!day || !month || !year) return null;
-  return new Date(year, month - 1, day);
+  const parts = typeof dateStr === "string" ? /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(dateStr) : null;
+  if (!parts) return null;
+  const [day, month, year] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date;
 };
 
 export const autoFormatDate = (value) => {

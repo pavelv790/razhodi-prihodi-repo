@@ -41,7 +41,9 @@ const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId
     if (sortField === "date") {
       const dateA = parseDate(a.date);
       const dateB = parseDate(b.date);
-      comparison = (dateA || 0) - (dateB || 0);
+      // Невалидната дата е в края и при двете посоки (одит 2026-10, 4-18)
+      if (!dateA || !dateB) return dateA ? -1 : dateB ? 1 : 0;
+      comparison = dateA - dateB;
     } else if (sortField === "amount") {
       comparison = Number(a.amount) - Number(b.amount);
     } else if (sortField === "category") {

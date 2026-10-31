@@ -106,6 +106,8 @@ export const getPendingDates = (item, today) => {
   if (!start || isNaN(start)) return [];
   const end = item.endDate ? parseDate(item.endDate) : null;
   const last = item.lastAdded ? parseDate(item.lastAdded) : null;
+  // Повредена крайна дата/lastAdded не се приема за „няма“ — иначе повтарящата се би се добавяла без край или отначало
+  if ((item.endDate && !end) || (item.lastAdded && !last)) return [];
 
   const pending = [];
   let step = getFirstStep(item, start, last);

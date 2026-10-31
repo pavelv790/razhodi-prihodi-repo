@@ -71,7 +71,8 @@ const sortByDate = (transactions) =>
   [...transactions].sort((a, b) => {
     const dateA = parseDate(a.date);
     const dateB = parseDate(b.date);
-    if (!dateA || !dateB) return 0;
+    // Невалидна дата — в края (иначе компараторът не е транзитивен, одит 2026-10, 4-18)
+    if (!dateA || !dateB) return dateA ? -1 : dateB ? 1 : a.id < b.id ? 1 : -1;
     if (dateB - dateA !== 0) return dateB - dateA;
     return a.id < b.id ? 1 : -1;
   });
@@ -260,11 +261,11 @@ export const useTransactions = (profileId) => {
       const date = parseDate(t.date);
       if (fromDate) {
         const from = parseDate(fromDate);
-        if (from && date && date < from) return false;
+        if (from && (!date || date < from)) return false;
       }
       if (toDate) {
         const to = parseDate(toDate);
-        if (to && date && date > to) return false;
+        if (to && (!date || date > to)) return false;
       }
       if (categories && categories.length > 0) {
         const match = categories.some(

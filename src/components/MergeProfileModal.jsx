@@ -192,11 +192,11 @@ const MergeProfileModal = ({ onClose, onMerge, activeProfile, existingTransactio
       const date = parseDate(t.date);
       if (fromDate) {
         const from = parseDate(fromDate);
-        if (from && date && date < from) return false;
+        if (from && (!date || date < from)) return false;
       }
       if (toDate) {
         const to = parseDate(toDate);
-        if (to && date && date > to) return false;
+        if (to && (!date || date > to)) return false;
       }
       if (selectedCategories.length > 0) {
         const match = selectedCategories.some((key) => {
