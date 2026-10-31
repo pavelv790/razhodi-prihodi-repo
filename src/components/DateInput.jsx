@@ -117,12 +117,14 @@ const DateInput = ({ value, onChange, onComplete, className, hasError }) => {
     let val = e.target.value.replace(/\D/g, "").slice(0, 4);
     const maxDay = getMaxDay(month, val);
     let newDay = day;
-    if (Number(day) > maxDay) {
+    const dayCorrected = Number(day) > maxDay;
+    if (dayCorrected) {
       newDay = String(maxDay).padStart(2, "0");
     }
     onChange(buildValue(newDay, month, val));
-    if (val.length === 4) validateAndWarn(newDay, month, val);
-    else setError("");
+    if (val.length !== 4) setError("");
+    else if (dayCorrected) setError(`Денят е коригиран — ${val} не е високосна година, февруари има ${maxDay} дни`);
+    else validateAndWarn(newDay, month, val);
     if (val.length === 4 && newDay && month) onComplete?.();
   };
 

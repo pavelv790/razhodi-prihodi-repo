@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Search, X, Calendar, ChevronDown, Bookmark, Trash2 } from "lucide-react";
-import { getFirstDayOfMonth, getLastDayOfMonth, isValidDate, formatDate } from "../utils/formatters";
+import { getFirstDayOfMonth, getLastDayOfMonth, isValidDate, formatDate, parseDate } from "../utils/formatters";
 import DateInput from "./DateInput";
 
 const CategoryDropdown = ({
@@ -140,8 +140,14 @@ const FilterBar = ({
   const [showExpenseList, setShowExpenseList] = useState(false);
   const [showIncomeList, setShowIncomeList] = useState(false);
   const [filterName, setFilterName] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [showSaved, setShowSaved] = useState(false);
   const [descriptionSearch, setDescriptionSearch] = useState(filters.description || "");
+
+  // „От дата“ след „До дата“ — никоя транзакция не отговаря (одит 2026-10, 4-17)
+  const fromParsed = parseDate(formatDate(filters.fromDate));
+  const toParsed = parseDate(formatDate(filters.toDate));
+  const datesReversed = !!(fromParsed && toParsed && fromParsed > toParsed);
 
   const selectedCategories = filters.categories || [];
   const selectedExpenses = selectedCategories.filter((k) => k.endsWith("::expense"));
@@ -227,7 +233,19 @@ const FilterBar = ({
   const handleSave = () => {
     const name = filterName.trim();
     if (!name) return;
-    onSaveFilter(name, { fromDate: filters.fromDate, toDate: filters.toDate, categories: filters.categories, description: filters.description || "" });
+    // Запазеният филтър не носи невалидна, непълна или обърната дата (одит 2026-10, 4-17)
+    const fromDate = formatDate(filters.fromDate);
+    const toDate = formatDate(filters.toDate);
+    if ((fromDate && !isValidDate(fromDate)) || (toDate && !isValidDate(toDate))) {
+      setSaveError("Невалидна или непълна дата — поправете я или я изчистете, за да запазите филтъра.");
+      return;
+    }
+    if (datesReversed) {
+      setSaveError("„От дата“ е след „До дата“ — поправете периода, за да запазите филтъра.");
+      return;
+    }
+    setSaveError("");
+    onSaveFilter(name, { fromDate, toDate, categories: filters.categories, description: filters.description || "" });
     setFilterName("");
   };
 
@@ -245,7 +263,7 @@ const FilterBar = ({
           <label className="block text-xs text-gray-500 mb-1">От дата</label>
           <DateInput
             value={filters.fromDate}
-            onChange={(val) => setFilters((prev) => ({ ...prev, fromDate: val }))}
+            onChange={(val) => { setSaveError(""); setFilters((prev) => ({ ...prev, fromDate: val })); }}
             className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
           />
           {filters.fromDate && !isValidDate(formatDate(filters.fromDate)) && (
@@ -256,7 +274,7 @@ const FilterBar = ({
           <label className="block text-xs text-gray-500 mb-1">До дата</label>
           <DateInput
             value={filters.toDate}
-            onChange={(val) => setFilters((prev) => ({ ...prev, toDate: val }))}
+            onChange={(val) => { setSaveError(""); setFilters((prev) => ({ ...prev, toDate: val })); }}
             className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
           />
           {filters.toDate && !isValidDate(formatDate(filters.toDate)) && (
@@ -264,6 +282,9 @@ const FilterBar = ({
           )}
         </div>
       </div>
+      {datesReversed && (
+        <p className="text-xs text-orange-500 -mt-2 mb-4">⚠️ „От дата“ е след „До дата“ — няма да има резултати</p>
+      )}
       {/* Търсене по описание */}
       <div className="mb-4">
         <label className="block text-xs text-gray-500 mb-1">Търсене по описание</label>
@@ -368,6 +389,9 @@ const FilterBar = ({
             <Bookmark className="w-4 h-4" />Запази
           </button>
         </div>
+      )}
+      {isFiltered && saveError && (
+        <p className="text-xs text-orange-500 -mt-2 mb-4">⚠️ {saveError}</p>
       )}
 
       {/* Запазени филтри */}
