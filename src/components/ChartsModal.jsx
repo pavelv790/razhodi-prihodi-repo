@@ -15,7 +15,7 @@ const COLORS = [
 
 const getMonthKey = (dateStr) => {
   const [, m, y] = dateStr.split("/");
-  return `${m}/${y}`;
+  return `${String(m).padStart(2, "0")}/${y}`;
 };
 
 const sortMonthKeys = (keys) =>
@@ -24,6 +24,19 @@ const sortMonthKeys = (keys) =>
     const [mb, yb] = b.split("/").map(Number);
     return new Date(ya, ma - 1) - new Date(yb, mb - 1);
   });
+
+// Подредени ключове „ММ/ГГГГ“ → същият списък без дупки между първия и последния месец
+const fillMonthRange = (sortedKeys) => {
+  if (sortedKeys.length < 2) return sortedKeys;
+  const [firstM, firstY] = sortedKeys[0].split("/").map(Number);
+  const [lastM, lastY] = sortedKeys[sortedKeys.length - 1].split("/").map(Number);
+  const result = [];
+  for (let y = firstY, m = firstM; y < lastY || (y === lastY && m <= lastM); ) {
+    result.push(`${String(m).padStart(2, "0")}/${y}`);
+    if (++m > 12) { m = 1; y++; }
+  }
+  return result;
+};
 
 const buildChartData = (transactions, mode, rollingMonths, categories = []) => {
   if (transactions.length === 0) return [];
@@ -54,12 +67,11 @@ const buildChartData = (transactions, mode, rollingMonths, categories = []) => {
 
   const now = new Date();
   const currentMonthKey = `${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
-  const allMonthKeys = [...new Set(transactions.map((t) => getMonthKey(t.date)))];
-  const months = sortMonthKeys(
-    (mode === "rolling" || mode === "rolling-categories")
-      ? allMonthKeys.filter((mk) => mk !== currentMonthKey)
-        : allMonthKeys
-  );
+  // Всички месеци от най-стария до най-новия; празните са със стойност 0 (одит 2026-10, 5-9)
+  const allMonthKeys = fillMonthRange(sortMonthKeys([...new Set(transactions.map((t) => getMonthKey(t.date)))]));
+  const months = (mode === "rolling" || mode === "rolling-categories")
+    ? allMonthKeys.filter((mk) => mk !== currentMonthKey)
+    : allMonthKeys;
 
   if (mode === "overall") {
     return months.map((mk) => {
