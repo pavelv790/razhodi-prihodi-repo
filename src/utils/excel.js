@@ -416,6 +416,17 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
     const ws = workbook.addWorksheet(String(year));
     let r = 1;
 
+    // Редовете са категориите с транзакция в прозореца на някой от показаните месеци, не само през годината —
+    // иначе категория от предходна година влиза в средната и в „БАЛАНС“, но няма ред и „ОБЩО“ не я включва (одит 2026-10, 5-7)
+    const windowKeys = new Set();
+    months.forEach((m) => {
+      for (let i = 0; i < rollingMonths; i++) {
+        let mo = m - i, yr = year;
+        while (mo <= 0) { mo += 12; yr--; }
+        windowKeys.add(`${yr}-${mo}`);
+      }
+    });
+
     ["expense", "income"].forEach((type) => {
       const label = type === "expense" ? "РАЗХОДИ" : "ПРИХОДИ";
       const rowBg = type === "expense" ? COLOR.expRowBg : COLOR.incRowBg;
@@ -424,8 +435,8 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
         transactions
           .filter((t) => {
             if (t.type !== type) return false;
-            const [,,ty] = t.date.split("/").map(Number);
-            return ty === year;
+            const [, tm, ty] = t.date.split("/").map(Number);
+            return windowKeys.has(`${ty}-${tm}`);
           })
           .map((t) => t.category)
       )].sort((a, b) => a.localeCompare(b, "bg", { sensitivity: "base" }));
