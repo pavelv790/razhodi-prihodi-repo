@@ -84,6 +84,10 @@ const TransactionForm = ({
 
   useEffect(() => {
     if (editingTransaction) {
+      // Избрана е друга редакция по време на 1-секундното „Запазено“ — таймерът от предишното запазване
+      // иначе нулира формата и новата редакция (одит 2026-10, 4-09)
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+      setShowSaveSuccess(false);
       if (stickyDate && savedStickyDateRef.current === null) savedStickyDateRef.current = date;
       setType(editingTransaction.type);
       setCategory(editingTransaction.category);
