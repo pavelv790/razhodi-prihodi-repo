@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { X, FileDown } from "lucide-react";
 import { formatAmount } from "../utils/formatters";
 import { exportMonthlyStatsToExcel } from "../utils/excel";
+import { getFirstMonth, formatFirstMonth } from "../utils/historyNote";
 
 // Връща последните rollingMonths ЗАВЪРШЕНИ месеца (текущият не се включва)
 const getWindowMonths = (rollingMonths, targetYear, targetMonth) => {
@@ -73,6 +74,20 @@ const getCategoriesInWindow = (transactions, type, rollingMonths) => {
   return [...cats].sort((a, b) => a.localeCompare(b, "bg", { sensitivity: "base" }));
 };
 
+// Колко от месеците на периода са преди първата транзакция — средната се дели на целия период и излиза
+// по-ниска от реалната месечна сума (одит 2026-10, 5-10)
+const getHistoryGap = (transactions, rollingMonths) => {
+  const first = getFirstMonth(transactions);
+  if (!first) return null;
+  const now = new Date();
+  const lastMonth = now.getMonth() === 0 ? 12 : now.getMonth();
+  const lastYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+  const firstIdx = first.year * 12 + first.month;
+  const missing = getWindowMonths(rollingMonths, lastYear, lastMonth)
+    .filter(({ year, month }) => year * 12 + month < firstIdx).length;
+  return missing > 0 ? { missing, from: formatFirstMonth(first) } : null;
+};
+
 const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFilters, onClose, rollingMonths: initialRollingMonths = 12, onRollingMonthsChange, profileName }) => {
   const [activeTab, setActiveTab] = useState("expense");
   const [rollingMonths, setRollingMonths] = useState(initialRollingMonths);
@@ -124,6 +139,7 @@ const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFi
   const [categories, setCategories] = useState([]);
   const [categoryAverages, setCategoryAverages] = useState({});
   const [totalAvg, setTotalAvg] = useState(0);
+  const [historyGap, setHistoryGap] = useState(null);
 
   useEffect(() => {
     setIsCalculating(true);
@@ -137,6 +153,7 @@ const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFi
       setCategories(cats);
       setCategoryAverages(avgs);
       setTotalAvg(total);
+      setHistoryGap(getHistoryGap(data, rollingMonths));
       setIsCalculating(false);
     }, 50);
     return () => clearTimeout(timer);
@@ -280,6 +297,12 @@ const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFi
                 </tr>
               </tbody>
             </table>
+          )}
+          {!isCalculating && categories.length > 0 && historyGap && (
+            <p className="mt-3 text-xs text-amber-700 bg-amber-50 rounded-xl px-3 py-2">
+              ℹ️ Данните започват от {historyGap.from} — {historyGap.missing} от {rollingMonths} месеца на периода са преди
+              първата транзакция. Сумата се дели на {rollingMonths}, затова средните са по-ниски от реалната месечна сума.
+            </p>
           )}
         </div>
         {showExportWarning && (

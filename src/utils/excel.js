@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import * as XLSX from "xlsx";
 import { assignOrderedIds } from "../hooks/useTransactions";
 import { isValidDate } from "./formatters";
+import { getFirstMonth, formatFirstMonth } from "./historyNote";
 
 const COLOR = {
   titleBg:  "FFFF00",
@@ -402,6 +403,7 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
   };
 
   const years = [...new Set(transactions.map((t) => Number(t.date.split("/")[2])))].sort((a, b) => b - a);
+  const firstMonth = getFirstMonth(transactions);
 
   const workbook = new ExcelJS.Workbook();
 
@@ -489,6 +491,23 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
     r++;
 
     ws.mergeCells("A" + balanceHeaderRow + ":A" + (balanceHeaderRow + 1));
+
+    // Бележка, когато периодът на някой показан месец започва преди първата транзакция — средната се дели на целия период
+    // и е по-ниска от реалната месечна сума (одит 2026-10, 5-10)
+    if (firstMonth) {
+      const firstIdx = firstMonth.year * 12 + firstMonth.month;
+      const hasGap = months.some((m) => {
+        const endIdx = year * 12 + m;
+        return endIdx >= firstIdx && endIdx - rollingMonths + 1 < firstIdx;
+      });
+      if (hasGap) {
+        r++;
+        const noteCell = ws.getCell("A" + r);
+        noteCell.value = `Бележка: данните започват от ${formatFirstMonth(firstMonth)}. За месеците, чийто период за осредняване (${rollingMonths} мес.) започва преди тази дата, сумата се дели на ${rollingMonths} и средната е по-ниска от реалната месечна сума.`;
+        noteCell.font = { name: "Calibri", size: 10, italic: true };
+        noteCell.alignment = { horizontal: "left", vertical: "middle" };
+      }
+    }
 
     const allCats = [...new Set(transactions.map((t) => t.category)), "ОБЩО"];
     const maxLen = allCats.reduce((m, c) => Math.max(m, c.length), 0);
