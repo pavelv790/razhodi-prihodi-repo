@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { X, Plus, Trash2, Edit2, Check, RefreshCw } from "lucide-react";
-import { getTodayString, isValidDate, formatDate } from "../utils/formatters";
+import { getTodayString, isValidDate, formatDate, MAX_AMOUNT, MAX_AMOUNT_MESSAGE } from "../utils/formatters";
 import DateInput from "./DateInput";
 import { getCustomDays } from "../hooks/useRecurring";
 
@@ -55,6 +55,7 @@ const RecurringModal = ({
     if (submittingRef.current) return;
     if (!form.category.trim()) { setError("Изберете категория."); return; }
     if (!form.variableAmount && (!form.amount || isNaN(Number(form.amount)) || Number(form.amount) <= 0)) { setError("Въведете валидна сума."); return; }
+    if (!form.variableAmount && Number(form.amount) > MAX_AMOUNT) { setError(MAX_AMOUNT_MESSAGE); return; }
     // Нулите се допълват след blur — тук и при запис (5/3/2024 → 05/03/2024, одит 2026-10, 4-15)
     const startDate = formatDate(form.startDate);
     const endDate = formatDate(form.endDate);

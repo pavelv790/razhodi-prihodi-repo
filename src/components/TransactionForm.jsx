@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { PlusCircle, Save, CheckCircle, ChevronDown, Calendar, Globe, User } from "lucide-react";
-import { getTodayString, isValidDate, formatDate } from "../utils/formatters";
+import { getTodayString, isValidDate, formatDate, MAX_AMOUNT, MAX_AMOUNT_MESSAGE } from "../utils/formatters";
 import DateInput from "./DateInput";
 
 const TransactionForm = ({
@@ -134,6 +134,8 @@ const TransactionForm = ({
     }
     if (!amount || isNaN(Number(amount)) || Number(amount) <= 0)
       newErrors.amount = "Въведете валидна сума";
+    else if (Number(amount) > MAX_AMOUNT)
+      newErrors.amount = MAX_AMOUNT_MESSAGE;
     // Допълването на нулите (5/3/2024 → 05/03/2024) става чак след blur — тук се допълва и при валидиране (одит 2026-10, 4-15)
     if (!isValidDate(formatDate(date)))
       newErrors.date = "Въведете валидна дата (ДД/ММ/ГГГГ)";

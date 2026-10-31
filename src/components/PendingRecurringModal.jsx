@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { X, RefreshCw } from "lucide-react";
+import { MAX_AMOUNT, MAX_AMOUNT_MESSAGE } from "../utils/formatters";
 
 const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) => {
   const [selected, setSelected] = useState(
@@ -23,7 +24,12 @@ const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) 
     const item = pendingItems[i];
     if (!item.variableAmount) return false;
     const val = parseFloat(amounts[i]);
-    return !amounts[i] || isNaN(val) || val <= 0;
+    // след закръгляне до цент сумата не бива да става 0 (напр. 0.004)
+    return !amounts[i] || isNaN(val) || val <= 0 || val > MAX_AMOUNT || parseFloat(val.toFixed(2)) <= 0;
+  });
+  const hasTooBigAmount = selected.some((i) => {
+    const item = pendingItems[i];
+    return item.variableAmount && parseFloat(amounts[i]) > MAX_AMOUNT;
   });
 
   // Докато тече записът, бутоните са изключени — второ натискане не добавя пак (одит 2026-10, 1Б-02).
@@ -49,7 +55,7 @@ const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) 
       const item = pendingItems[originalIndex];
       return {
         ...item,
-        amount: item.variableAmount ? parseFloat(amounts[originalIndex]) : item.amount,
+        amount: item.variableAmount ? parseFloat(parseFloat(amounts[originalIndex]).toFixed(2)) : item.amount,
       };
     });
     runBusy(() => onConfirm(toAdd));
@@ -140,7 +146,7 @@ const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) 
         <div className="px-5 py-4 border-t border-gray-100 flex-shrink-0 flex flex-col gap-2">
           {hasInvalidAmount && (
             <p className="text-xs text-red-500 px-1">
-              ⚠️ Въведете валидна сума за всички избрани транзакции с променлива сума.
+              ⚠️ {hasTooBigAmount ? MAX_AMOUNT_MESSAGE : "Въведете валидна сума за всички избрани транзакции с променлива сума."}
             </p>
           )}
           <button onClick={handleConfirm} disabled={busy || selected.length === 0 || hasInvalidAmount}

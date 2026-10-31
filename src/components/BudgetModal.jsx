@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
-import { getFirstDayOfMonth, getLastDayOfMonth, isValidDate, formatDate } from "../utils/formatters";
+import { getFirstDayOfMonth, getLastDayOfMonth, isValidDate, formatDate, MAX_AMOUNT } from "../utils/formatters";
 import DateInput from "./DateInput";
 
 const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilterCategories, isFiltered }) => {
@@ -59,6 +59,11 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
       setDateError("Лимитите по категории не може да бъдат отрицателни числа.");
       return;
     }
+    if ((totalLimit !== "" && Number(totalLimit) > MAX_AMOUNT) ||
+        Object.values(categoryLimits).some((val) => val !== "" && Number(val) > MAX_AMOUNT)) {
+      setDateError("Лимитът не може да е над 1 000 000.");
+      return;
+    }
     if (from && to && isValidDate(from) && isValidDate(to)) {
       const [fd, fm, fy] = from.split("/").map(Number);
       const [td, tm, ty] = to.split("/").map(Number);
@@ -72,13 +77,13 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
     onClose();
   };
 
-  const filteredExpenseCategories = isFiltered && activeFilterCategories.length > 0
-    ? expenseCategories.filter((cat) =>
-        activeFilterCategories
-          .filter((c) => c.endsWith("::expense"))
-          .map((c) => c.replace("::expense", ""))
-          .includes(cat)
-      )
+  // Стеснява се само ако във филтъра има избрана категория разход — при филтър само по приходи списъкът
+  // иначе остава празен („Няма резултати“, одит 2026-10, 4-13)
+  const filterExpenseCategories = isFiltered
+    ? activeFilterCategories.filter((c) => c.endsWith("::expense")).map((c) => c.replace("::expense", ""))
+    : [];
+  const filteredExpenseCategories = filterExpenseCategories.length > 0
+    ? expenseCategories.filter((cat) => filterExpenseCategories.includes(cat))
     : expenseCategories;
 
   const availableCategories = filteredExpenseCategories.filter(

@@ -1,3 +1,7 @@
+// Горна граница за въведена сума (транзакция, повтаряща се, лимит) — иначе 1e21 разваля сборовете (одит 2026-10, 4-16)
+export const MAX_AMOUNT = 1000000;
+export const MAX_AMOUNT_MESSAGE = "Сумата не може да е над 1 000 000.";
+
 export const formatAmount = (amount) =>
   new Intl.NumberFormat("bg-BG", {
     minimumFractionDigits: 2,
