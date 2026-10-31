@@ -38,9 +38,11 @@ const TransactionForm = ({
   const [newCurrency, setNewCurrency] = useState("");
   const [newRate, setNewRate] = useState("");
   const [showCurrencyNotice, setShowCurrencyNotice] = useState(false);
+  const [showEditGoneNotice, setShowEditGoneNotice] = useState(false);
   const amountRef = useRef(null);
   const descriptionRef = useRef(null);
   const successTimerRef = useRef(null);
+  const editGoneTimerRef = useRef(null);
   const savedStickyDateRef = useRef(null);
   const isSubmittingRef = useRef(false);
   const amountTouchedRef = useRef(false);
@@ -95,8 +97,20 @@ const TransactionForm = ({
     }
   }, [editingTransaction]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Редактираната транзакция я няма вече в списъка (изтрита, друг профил, „Замести“/импорт сменят id-тата) —
+  // иначе „Запази“ е празна операция със зелено потвърждение (одит 2026-10, 4-04, 7-06)
+  useEffect(() => {
+    if (!editingTransaction) return;
+    if ((transactions || []).some((t) => t.id === editingTransaction.id)) return;
+    handleReset();
+    setShowEditGoneNotice(true);
+    if (editGoneTimerRef.current) clearTimeout(editGoneTimerRef.current);
+    editGoneTimerRef.current = setTimeout(() => setShowEditGoneNotice(false), 4000);
+  }, [transactions, editingTransaction]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     return () => {
+      if (editGoneTimerRef.current) clearTimeout(editGoneTimerRef.current);
       if (successTimerRef.current) clearTimeout(successTimerRef.current);
     };
   }, []);
@@ -207,6 +221,11 @@ const TransactionForm = ({
       {showCurrencyNotice && (
         <div className="mb-4 bg-orange-50 border border-orange-200 rounded-xl px-4 py-2 text-sm text-orange-600 font-medium text-center">
           Избраната валута е {currency}
+        </div>
+      )}
+      {showEditGoneNotice && (
+        <div className="mb-4 bg-orange-50 border border-orange-200 rounded-xl px-4 py-2 text-sm text-orange-600 font-medium text-center">
+          Редактираната транзакция вече я няма — формата е изчистена
         </div>
       )}
       {stickyDate && !editingTransaction && (
