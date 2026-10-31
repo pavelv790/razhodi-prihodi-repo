@@ -8,6 +8,7 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
   const [categoryLimits, setCategoryLimits] = useState(budgets.categoryLimits || {});
   const [fromDate, setFromDate] = useState(budgets.fromDate || "");
   const [toDate, setToDate] = useState(budgets.toDate || "");
+  const [autoMonth, setAutoMonth] = useState(!!budgets.autoMonth);
   const [newCategory, setNewCategory] = useState("");
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [search, setSearch] = useState("");
@@ -17,6 +18,14 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
     const today = new Date();
     setFromDate(getFirstDayOfMonth(today));
     setToDate(getLastDayOfMonth(today));
+  };
+
+  const handleToggleAutoMonth = (checked) => {
+    setAutoMonth(checked);
+    if (checked) {
+      handleSetCurrentMonth();
+      setDateError("");
+    }
   };
 
   const handleAddCategory = (cat) => {
@@ -41,8 +50,9 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
 
   const handleSave = () => {
     // Нулите се допълват след blur — тук и при запис (5/3/2024 → 05/03/2024, одит 2026-10, 4-15)
-    const from = formatDate(fromDate);
-    const to = formatDate(toDate);
+    // При „Винаги текущ месец“ периодът е календарният месец на днешния ден
+    const from = autoMonth ? getFirstDayOfMonth(new Date()) : formatDate(fromDate);
+    const to = autoMonth ? getLastDayOfMonth(new Date()) : formatDate(toDate);
     if (from && !isValidDate(from)) {
       setDateError("Невалидна или непълна начална дата.");
       return;
@@ -73,7 +83,7 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
       }
     }
     setDateError("");
-    onSave({ totalLimit, categoryLimits, fromDate: from, toDate: to });
+    onSave({ totalLimit, categoryLimits, fromDate: from, toDate: to, autoMonth });
     onClose();
   };
 
@@ -112,23 +122,38 @@ const BudgetModal = ({ budgets, onSave, onClose, expenseCategories, activeFilter
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-semibold text-gray-600">Период</span>
-              <button
-                onClick={handleSetCurrentMonth}
-                className="text-xs px-3 py-1 rounded-lg bg-blue-100 text-blue-600 hover:bg-blue-200 transition"
-              >
-                Текущ месец
-              </button>
+              {!autoMonth && (
+                <button
+                  onClick={handleSetCurrentMonth}
+                  className="text-xs px-3 py-1 rounded-lg bg-blue-100 text-blue-600 hover:bg-blue-200 transition"
+                >
+                  Текущ месец
+                </button>
+              )}
             </div>
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-gray-400 w-6">от</span>
-                <DateInput value={fromDate} onChange={setFromDate} />
+            <label className="flex items-start gap-2 mb-2 text-xs text-gray-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoMonth}
+                onChange={(e) => handleToggleAutoMonth(e.target.checked)}
+                className="accent-blue-500 mt-0.5"
+              />
+              <span>Винаги текущ месец — периодът се сменя сам в началото на всеки месец</span>
+            </label>
+            {autoMonth ? (
+              <p className="text-xs text-gray-500">Период сега: {fromDate} – {toDate}</p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-400 w-6">от</span>
+                  <DateInput value={fromDate} onChange={setFromDate} />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-400 w-6">до</span>
+                  <DateInput value={toDate} onChange={setToDate} />
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-gray-400 w-6">до</span>
-                <DateInput value={toDate} onChange={setToDate} />
-              </div>
-            </div>
+            )}
             {dateError && <p className="text-xs text-red-500 mt-1">{dateError}</p>}
           </div>
 

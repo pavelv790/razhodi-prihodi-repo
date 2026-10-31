@@ -71,6 +71,24 @@ export const useBudgets = (profileId) => {
     }
   }, [budgets, isLoaded, profileId]);
 
+  // „Винаги текущ месец“: периодът следва календарния месец (одит 2026-10, 4-14). Проверява се при зареждане,
+  // при всяка промяна и при връщане в раздела — иначе остава старият месец след смяната му.
+  useEffect(() => {
+    if (!isLoaded || !profileId || loadedForProfileRef.current !== profileId) return;
+    const sync = () => {
+      if (!budgets.autoMonth) return;
+      const now = new Date();
+      const from = getFirstDayOfMonth(now);
+      const to = getLastDayOfMonth(now);
+      if (budgets.fromDate !== from || budgets.toDate !== to) {
+        setBudgets((prev) => (prev.autoMonth ? { ...prev, fromDate: from, toDate: to } : prev));
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [budgets, isLoaded, profileId]);
+
   const updateBudgets = (newBudgets) => {
     setBudgets(newBudgets);
   };

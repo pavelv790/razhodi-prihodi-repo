@@ -42,6 +42,14 @@ const SummaryCards = ({ summary, isFiltered, budgets, filteredTransactions, allT
     : Math.round((filteredBudgetExpense / totalLimit) * 100);
 
   const categoryLimits = budgets?.categoryLimits || {};
+  // Откъде докъде се броят лимитите — иначе след смяна на месеца изглежда, че не работят (одит 2026-10, 4-14)
+  const hasAnyLimit = totalLimit !== null ||
+    Object.values(categoryLimits).some((v) => v !== "" && !isNaN(parseFloat(v)));
+  const budgetPeriodLabel = budgets?.fromDate && budgets?.toDate
+    ? `${budgets.fromDate} – ${budgets.toDate}`
+    : budgets?.fromDate ? `от ${budgets.fromDate}`
+    : budgets?.toDate ? `до ${budgets.toDate}`
+    : "без ограничение";
   const exceededCategories = Object.entries(categoryLimits)
     .filter(([cat, lim]) => {
       const limit = parseFloat(lim);
@@ -97,6 +105,9 @@ const SummaryCards = ({ summary, isFiltered, budgets, filteredTransactions, allT
         )}
         {isFiltered && !totalLimit && (
           <p className="text-xs text-gray-400 mt-1">за избрания период</p>
+        )}
+        {hasAnyLimit && (
+          <p className="text-xs text-gray-400 mt-1">Период на лимитите: {budgetPeriodLabel}</p>
         )}
       </div>
 
