@@ -20,6 +20,18 @@ import { sameCategory } from "./categoryMatch";
 export const CHECK_TYPES = ["expense", "income", "any"];
 export const MAX_MIN_COUNT = 999;
 
+// Надписи и цветове за типа в прозорците
+export const TYPE_LABELS = { expense: "Разход", income: "Приход", any: "Без значение" };
+export const TYPE_BADGE = {
+  expense: "bg-red-100 text-red-600",
+  income: "bg-green-100 text-green-600",
+  any: "bg-sky-100 text-sky-700",
+};
+
+// „Наем „Дианабад““ — категорията и (ако има) описанието на правилото
+export const ruleTitle = (rule) =>
+  `${rule.category}${rule.description ? ` „${rule.description}“` : ""}`;
+
 const MONTH_NAMES = [
   "януари", "февруари", "март", "април", "май", "юни",
   "юли", "август", "септември", "октомври", "ноември", "декември",

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { Settings, Info, Upload, FileDown, Trash2, TrendingUp, ChevronDown, Search, BarChart2, AlertTriangle, User, RefreshCw } from "lucide-react";
+import { Settings, Info, Upload, FileDown, Trash2, TrendingUp, ChevronDown, Search, BarChart2, AlertTriangle, User, RefreshCw, ClipboardCheck } from "lucide-react";
 import { useTransactions, copyWithNewIds } from "./hooks/useTransactions";
 import { useCategories, deleteProfileCategories, saveToDB as saveCategoriesDirectly } from "./hooks/useCategories";
 import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES, sortCategories } from "./constants/categories";
@@ -26,6 +26,8 @@ import BudgetModal from "./components/BudgetModal";
 import RecurringModal from "./components/RecurringModal";
 import PendingRecurringModal from "./components/PendingRecurringModal";
 import { useRecurring } from "./hooks/useRecurring";
+import MonthlyChecksModal from "./components/MonthlyChecksModal";
+import { useMonthlyChecks } from "./hooks/useMonthlyChecks";
 import UserGuideModal from "./components/UserGuideModal";
 import RestoreLossModal from "./components/RestoreLossModal";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
@@ -150,6 +152,14 @@ const App = () => {
     getPendingTransactions,
     isLoaded: recurringLoaded,
   } = useRecurring(activeProfileId);
+  // „Месечна проверка“ — правилата на профила (utils/monthlyCheck.js)
+  const {
+    checks: monthlyChecks,
+    addCheck: addMonthlyCheck,
+    editCheck: editMonthlyCheck,
+    deleteCheck: deleteMonthlyCheck,
+    setMonthSkipped: setMonthlyCheckSkipped,
+  } = useMonthlyChecks(activeProfileId);
 
   const [editingTransaction, setEditingTransaction] = useState(null);
   const [filters, setFilters] = useState({ fromDate: "", toDate: "", categories: [], description: "" });
@@ -170,6 +180,7 @@ const App = () => {
   const [showMergeModal, setShowMergeModal] = useState(false);
   const [showCopyModal, setShowCopyModal] = useState(false);
   const [showRecurringModal, setShowRecurringModal] = useState(false);
+  const [showMonthlyChecks, setShowMonthlyChecks] = useState(false);
   const [showPendingModal, setShowPendingModal] = useState(false);
   const [pendingRecurring, setPendingRecurring] = useState([]);
   const [showDataPanel, setShowDataPanel] = useState(
@@ -312,7 +323,7 @@ const App = () => {
   // напомнянето за копие — също. Автоматичните прозорци за състояние (autoUploadNotice, съобщенията
   // на Drive/Облака) са над всички с z-index и не се броят (одит 2026-10, 6-09)
   const otherModalOpen = !!(
-    showRecurringModal || showConflictModal || showRestoreConfirm || showRestoreDuplicates ||
+    showRecurringModal || showMonthlyChecks || showConflictModal || showRestoreConfirm || showRestoreDuplicates ||
     showAddNewProfilesConfirm || restoreInProgress || restoreLossReport || cloudBackupChoices || showDeleteAll ||
     confirmDialog || showProfileModal || showBudget || showCategoryManager || showImportExport ||
     showCharts || showMonthlyStats || showUserGuide || showMergeModal || showCopyModal ||
@@ -2733,6 +2744,14 @@ const App = () => {
             <RefreshCw className="w-4 h-4" />
             Повтарящи се транзакции
           </button>
+          <button
+            onClick={() => { if (!showPendingModal) setShowMonthlyChecks(true); }}
+            disabled={showPendingModal}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-medium bg-teal-50 text-teal-600 hover:bg-teal-100 transition shadow-sm disabled:opacity-40"
+          >
+            <ClipboardCheck className="w-4 h-4" />
+            Месечна проверка
+          </button>
           
           <button
             onClick={() => setShowUserGuide(true)}
@@ -3357,6 +3376,19 @@ const App = () => {
           onEdit={editRecurring}
           onDelete={deleteRecurring}
           onClose={() => setShowRecurringModal(false)}
+        />
+      )}
+      {showMonthlyChecks && (
+        <MonthlyChecksModal
+          checks={monthlyChecks}
+          transactions={transactions}
+          expenseCategories={expenseCategories}
+          incomeCategories={incomeCategories}
+          onAdd={addMonthlyCheck}
+          onEdit={editMonthlyCheck}
+          onDelete={deleteMonthlyCheck}
+          onSetMonthSkipped={setMonthlyCheckSkipped}
+          onClose={() => setShowMonthlyChecks(false)}
         />
       )}
 
