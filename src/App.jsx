@@ -29,7 +29,7 @@ import { useRecurring } from "./hooks/useRecurring";
 import MonthlyChecksModal from "./components/MonthlyChecksModal";
 import { useMonthlyChecks } from "./hooks/useMonthlyChecks";
 import MonthlyCheckPrompt from "./components/MonthlyCheckPrompt";
-import { evaluateChecks, getPreviousMonth, monthKey, hasMissing, formatMonthLabel, capitalizeFirst } from "./utils/monthlyCheck";
+import { evaluateChecks, getPreviousMonth, monthKey, hasMissing, hasHistoryUntil, formatMonthLabel, capitalizeFirst, TYPE_LABELS as CHECK_TYPE_LABELS, ruleTitle } from "./utils/monthlyCheck";
 import UserGuideModal from "./components/UserGuideModal";
 import RestoreLossModal from "./components/RestoreLossModal";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
@@ -40,7 +40,7 @@ import { markExpectedServiceSwitch } from "./utils/crossServiceSwitch";
 import { requestPersistentStorage, getStorageUsage, formatBytes, STORAGE_WARN_RATIO } from "./utils/storageInfo";
 import { registerSW } from "virtual:pwa-register";
 import { getTodayString, parseDate } from "./utils/formatters";
-import { linkCategories, applyCategorySpelling } from "./utils/categoryMatch";
+import { linkCategories, applyCategorySpelling, sameCategory } from "./utils/categoryMatch";
 
 // „Месечна проверка“ при отваряне — какво е показано (localStorage, по профил):
 // MONTHLY_CHECK_SHOWN_KEY → { [profileId]: "ДД/ММ/ГГГГ" } — денят, в който е показан прозорецът
@@ -54,6 +54,14 @@ const readStoredMap = (key) => {
   } catch {
     return {};
   }
+};
+const removeStoredMapEntry = (key, profileId) => {
+  const map = readStoredMap(key);
+  if (!(profileId in map)) return;
+  delete map[profileId];
+  try {
+    localStorage.setItem(key, JSON.stringify(map));
+  } catch { /* тихо — остатъкът не пречи */ }
 };
 const writeStoredMap = (key, profileId, value) => {
   try {
@@ -180,6 +188,8 @@ const App = () => {
     editCheck: editMonthlyCheck,
     deleteCheck: deleteMonthlyCheck,
     setMonthSkipped: setMonthlyCheckSkipped,
+    renameCategory: renameMonthlyCheckCategory,
+    deleteAllByProfile: deleteAllMonthlyChecksByProfile,
     isLoaded: monthlyChecksLoaded,
   } = useMonthlyChecks(activeProfileId);
 
@@ -376,10 +386,11 @@ const App = () => {
   }, [activeProfileId, recurringLoaded, recurringItems, pendingCheckDay, otherModalOpen, weeklyBackupVisible, pendingSnoozed]);
 
   // „Месечна проверка“ при отваряне — предходният календарен месец спрямо деня на проверката
-  // (pendingCheckDay, т.е. и при нов ден без презареждане). Само правилата, създадени до този месец.
+  // (pendingCheckDay, т.е. и при нов ден без презареждане). Само правилата, създадени до този месец, и
+  // само ако профилът има транзакция до края му — иначе историята започва по-късно (вариант Г)
   const autoCheckMonth = useMemo(() => getPreviousMonth(parseDate(pendingCheckDay) || new Date()), [pendingCheckDay]);
   const autoCheckResults = useMemo(
-    () => (monthlyChecksLoaded && transactionsLoaded
+    () => (monthlyChecksLoaded && transactionsLoaded && hasHistoryUntil(transactions, autoCheckMonth.year, autoCheckMonth.month)
       ? evaluateChecks(monthlyChecks, transactions, autoCheckMonth.year, autoCheckMonth.month, { automatic: true })
       : []),
     [monthlyChecksLoaded, transactionsLoaded, monthlyChecks, transactions, autoCheckMonth]
@@ -1094,6 +1105,21 @@ const App = () => {
     setIsFiltered(false);
   }, []);
 
+  // Правилата на „Месечна проверка“, които сочат към категорията от даден тип: follow — правилата от
+  // този тип и „Без значение“, ако другият тип няма категория със същото име (те следват преименуването);
+  // anyKept — „Без значение“, които остават към едноименната категория от другия тип
+  const getMonthlyCheckUsage = (type, name) => {
+    const otherList = type === "expense" ? incomeCategories : expenseCategories;
+    const otherHasName = otherList.some((c) => sameCategory(c, name));
+    const label = (r) => `${CHECK_TYPE_LABELS[r.type]} · ${ruleTitle(r)}`;
+    const ofName = monthlyChecks.filter((r) => sameCategory(r.category, name));
+    return {
+      otherHasName,
+      follow: ofName.filter((r) => r.type === type || (r.type === "any" && !otherHasName)).map(label),
+      anyKept: otherHasName ? ofName.filter((r) => r.type === "any").map(label) : [],
+    };
+  };
+
   // Преименуването минава и през всичко, което сочи към категорията по име: транзакциите, лимита в
   // бюджета, повтарящите се, запазените филтри и текущия филтър (одит 2026-10, 4-01 + 7-03).
   // Записите не са в една обща транзакция (решение 2026-10-28, вариант А): всяка част се записва
@@ -1104,10 +1130,14 @@ const App = () => {
     const oldKey = `${oldName}::${type}`;
     const newKey = `${newName}::${type}`;
     const renameList = (list) => sortCategories(list.map((c) => (c === oldName ? newName : c)));
+    // Правилата „Без значение“ следват преименуването само ако другият тип няма категория със същото
+    // име — иначе остават към нея (решение 2026-11-28, „Месечна проверка“)
+    const checksUsage = getMonthlyCheckUsage(type, oldName);
     const counts = {
       transactions: transactions.filter((t) => t.category === oldName && t.type === type).length,
       recurring: recurringItems.filter((r) => r.category === oldName && r.type === type).length,
       filters: savedFilters.filter((f) => (f.categories || []).includes(oldKey)).length,
+      checks: checksUsage.follow.length,
     };
     const writes = {
       categories: () => saveCategoriesDirectly(
@@ -1127,6 +1157,7 @@ const App = () => {
           : true,
       recurring: () => renameRecurringCategory(type, oldName, newName),
       filters: () => renameCategoryKey(oldKey, newKey),
+      checks: () => renameMonthlyCheckCategory(type, oldName, newName, { includeAny: !checksUsage.otherHasName }),
     };
     const failed = [];
     for (const part of onlyParts || Object.keys(writes)) {
@@ -1139,6 +1170,7 @@ const App = () => {
       budgets: "лимита в „Бюджетни лимити“",
       recurring: `повтарящите се транзакции (${counts.recurring})`,
       filters: `запазените филтри (${counts.filters})`,
+      checks: `правилата в „Месечна проверка“ (${counts.checks})`,
     };
     setConfirmDialog({
       title: "Преименуването не е записано докрай",
@@ -1172,7 +1204,10 @@ const App = () => {
   const getCategoryUsage = (type, name) => {
     const key = `${name}::${type}`;
     const filters = savedFilters.filter((f) => (f.categories || []).includes(key));
+    const checksUsage = getMonthlyCheckUsage(type, name);
     return {
+      checks: checksUsage.follow,
+      checksAnyKept: checksUsage.anyKept,
       transactions: transactions.filter((t) => t.category === name && t.type === type).length,
       recurring: recurringItems.filter((r) => r.category === name && r.type === type).map((r) => r.description || "без описание"),
       hasLimit: type === "expense" && !!budgets.categoryLimits && name in budgets.categoryLimits,
@@ -1268,6 +1303,9 @@ const App = () => {
   const handleDeleteProfile = async (id) => {
     await deleteAllTransactionsByProfile(id);
     await deleteAllRecurringByProfile(id);
+    await deleteAllMonthlyChecksByProfile(id);
+    removeStoredMapEntry(MONTHLY_CHECK_SHOWN_KEY, id);
+    removeStoredMapEntry(MONTHLY_CHECK_OK_KEY, id);
     await deleteProfileCategories(id);
     await deleteProfileSavedFilters(id);
     await deleteProfileCurrency(id);

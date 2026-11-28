@@ -100,6 +100,17 @@ export const transactionsInMonth = (transactions, year, month) =>
     return d && d.getFullYear() === year && d.getMonth() === month;
   });
 
+// Дали профилът има поне една транзакция с дата до края на месеца (month 0–11). Без такава
+// автоматичната проверка мълчи: след „Изтрий всички данни“ или при нов профил историята започва по-късно,
+// а празният месец не е забравен (решение 2026-11-28, вариант Г). „Провери сега“ не я ползва.
+export const hasHistoryUntil = (transactions, year, month) => {
+  const nextMonthStart = new Date(year, month + 1, 1);
+  return transactions.some((t) => {
+    const d = parseDate(t.date);
+    return d && d < nextMonthStart;
+  });
+};
+
 // id-тата на транзакциите, които имат „близнак“ с еднакви тип, дата и сума (разлика < 0.01) —
 // същото правило за дубликат като при импорт и възстановяване (категорията вече съвпада по правилото)
 const findDuplicateIds = (list) => {

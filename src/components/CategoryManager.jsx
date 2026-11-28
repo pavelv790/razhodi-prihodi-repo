@@ -32,8 +32,18 @@ const CategoryManager = ({
         `${plural(usage.recurring.length, "повтаряща се", "повтарящи се")} (${usage.recurring.join(", ")})`,
       usage.hasLimit && "лимит в „Бюджетни лимити“",
       usage.filters > 0 && plural(usage.filters, "запазен филтър", "запазени филтъра"),
+      usage.checks.length > 0 &&
+        `${plural(usage.checks.length, "правило", "правила")} в „Месечна проверка“ (${usage.checks.join(", ")})`,
     ].filter(Boolean)
     : [];
+  // „Без значение“ правило остава към едноименната категория от другия тип — брои само нея
+  const otherTypeWord = activeTab === "expense" ? "приходите" : "разходите";
+  const anyKeptNote = (list) =>
+    list.length > 0
+      ? `${list.length === 1 ? "Правилото" : "Правилата"} ${list.map((r) => `„${r}“`).join(", ")} в „Месечна проверка“ ${list.length === 1 ? "остава" : "остават"} към категорията със същото име в ${otherTypeWord} и ще брои само ${otherTypeWord}.`
+      : "";
+  // При преименуване — какво става с правилата на „Месечна проверка“ (показва се, докато се пише)
+  const editUsage = editingCategory ? getUsage(activeTab, editingCategory) : null;
   const reassignNote = usage
     ? [
       usage.recurring.length > 0 && "повтарящите се",
@@ -157,7 +167,8 @@ const CategoryManager = ({
           {categories.map((cat) => (
             <div key={cat}>
               {editingCategory === cat ? (
-                <div className="flex items-center gap-2 py-1">
+                <div className="py-1">
+                <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={editValue}
@@ -184,6 +195,17 @@ const CategoryManager = ({
                     <X className="w-4 h-4" />
                   </button>
                 </div>
+                {editUsage && editUsage.checks.length > 0 && (
+                  <p className="text-[11px] text-gray-500 px-1 pt-1">
+                    {editUsage.checks.length === 1 ? "Правилото" : "Правилата"} в „Месечна проверка“ ({editUsage.checks.join(", ")}) {editUsage.checks.length === 1 ? "също се преименува" : "също се преименуват"}.
+                  </p>
+                )}
+                {editUsage && editUsage.checksAnyKept.length > 0 && (
+                  <p className="text-[11px] text-orange-600 px-1 pt-1">
+                    {anyKeptNote(editUsage.checksAnyKept)} Ако искате друго, редактирайте {editUsage.checksAnyKept.length === 1 ? "го" : "ги"} оттам.
+                  </p>
+                )}
+                </div>
               ) : confirmDelete === cat ? (
                 <div className="bg-red-50 rounded-xl p-3 space-y-2">
                   <p className="text-xs text-red-600">
@@ -193,6 +215,14 @@ const CategoryManager = ({
                     <p className="text-xs text-gray-600">
                       Свързани с категорията: {related.join(", ")}.
                     </p>
+                  )}
+                  {usage.checks.length > 0 && (
+                    <p className="text-[11px] text-gray-500">
+                      И при двата избора {usage.checks.length === 1 ? "правилото" : "правилата"} в „Месечна проверка“ {usage.checks.length === 1 ? "остава" : "остават"} с „{cat}“ и ще {usage.checks.length === 1 ? "е отбелязано" : "са отбелязани"} „Категорията вече не съществува“ — можете да {usage.checks.length === 1 ? "го" : "ги"} редактирате или изтриете оттам.
+                    </p>
+                  )}
+                  {usage.checksAnyKept.length > 0 && (
+                    <p className="text-[11px] text-orange-600">{anyKeptNote(usage.checksAnyKept)}</p>
                   )}
                   <div className="flex flex-col gap-1.5">
                     {cat !== "Без категория" && (
