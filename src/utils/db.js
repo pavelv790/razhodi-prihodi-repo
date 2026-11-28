@@ -1,5 +1,6 @@
 const DB_NAME = "finance_db";
-const DB_VERSION = 9;
+// 10 — добавен store „monthly_checks“ (правилата на „Месечна проверка“); старите store-ове не се пипат
+const DB_VERSION = 10;
 
 let dbPromise = null;
 let currentDB = null;
@@ -34,6 +35,8 @@ export const openDB = () => {
          db.createObjectStore("recurring", { keyPath: "id" });
       if (!db.objectStoreNames.contains("last_filter"))
          db.createObjectStore("last_filter", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("monthly_checks"))
+         db.createObjectStore("monthly_checks", { keyPath: "id" });
     } catch (err) {
       dbPromise = null;
       reject(err);
