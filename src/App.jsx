@@ -28,6 +28,8 @@ import PendingRecurringModal from "./components/PendingRecurringModal";
 import { useRecurring } from "./hooks/useRecurring";
 import MonthlyChecksModal from "./components/MonthlyChecksModal";
 import { useMonthlyChecks } from "./hooks/useMonthlyChecks";
+import MonthlyCheckPrompt from "./components/MonthlyCheckPrompt";
+import { evaluateChecks, getPreviousMonth, monthKey, hasMissing, formatMonthLabel, capitalizeFirst } from "./utils/monthlyCheck";
 import UserGuideModal from "./components/UserGuideModal";
 import RestoreLossModal from "./components/RestoreLossModal";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
@@ -37,8 +39,27 @@ import { openDB, onDBWriteError, runTx, reportDBError } from "./utils/db";
 import { markExpectedServiceSwitch } from "./utils/crossServiceSwitch";
 import { requestPersistentStorage, getStorageUsage, formatBytes, STORAGE_WARN_RATIO } from "./utils/storageInfo";
 import { registerSW } from "virtual:pwa-register";
-import { getTodayString } from "./utils/formatters";
+import { getTodayString, parseDate } from "./utils/formatters";
 import { linkCategories, applyCategorySpelling } from "./utils/categoryMatch";
+
+// „Месечна проверка“ при отваряне — какво е показано (localStorage, по профил):
+// MONTHLY_CHECK_SHOWN_KEY → { [profileId]: "ДД/ММ/ГГГГ" } — денят, в който е показан прозорецът
+// MONTHLY_CHECK_OK_KEY → { [profileId]: "ГГГГ-ММ" } — проверяваният месец, за който е показано „всичко е наред“
+const MONTHLY_CHECK_SHOWN_KEY = "monthly_check_shown_day";
+const MONTHLY_CHECK_OK_KEY = "monthly_check_ok_month";
+const readStoredMap = (key) => {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+};
+const writeStoredMap = (key, profileId, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...readStoredMap(key), [profileId]: value }));
+  } catch { /* пълна памет — в най-лошия случай прозорецът излиза пак при следващото отваряне */ }
+};
 
 // Записите на един профил от store. При грешка или прекъсната транзакция отхвърля, вместо да
 // виси завинаги (одит 2026-10, 1А-05)
@@ -159,6 +180,7 @@ const App = () => {
     editCheck: editMonthlyCheck,
     deleteCheck: deleteMonthlyCheck,
     setMonthSkipped: setMonthlyCheckSkipped,
+    isLoaded: monthlyChecksLoaded,
   } = useMonthlyChecks(activeProfileId);
 
   const [editingTransaction, setEditingTransaction] = useState(null);
@@ -319,6 +341,10 @@ const App = () => {
   // (pendingCheckDay) и повтарящите се, които са били чакащи. Ефектът не ги предлага отново до нов ден
   // или до нова повтаряща се с чакаща дата; не се пази — презареждането го изчиства
   const [pendingSnoozed, setPendingSnoozed] = useState({});
+  // „Месечна проверка“ при отваряне: { profileId, year, month } на отворения прозорец или null
+  const [monthlyPrompt, setMonthlyPrompt] = useState(null);
+  // Кратко зелено съобщение „<месец>: всичко е въведено ✓“
+  const [monthlyCheckToast, setMonthlyCheckToast] = useState("");
   // Отворен е блокиращ прозорец (без чакащите и напомнянето за копие): чакащите изчакват затварянето му,
   // напомнянето за копие — също. Автоматичните прозорци за състояние (autoUploadNotice, съобщенията
   // на Drive/Облака) са над всички с z-index и не се броят (одит 2026-10, 6-09)
@@ -327,7 +353,7 @@ const App = () => {
     showAddNewProfilesConfirm || restoreInProgress || restoreLossReport || cloudBackupChoices || showDeleteAll ||
     confirmDialog || showProfileModal || showBudget || showCategoryManager || showImportExport ||
     showCharts || showMonthlyStats || showUserGuide || showMergeModal || showCopyModal ||
-    showRestoreDone || restoreError || showCrossServiceWarning
+    showRestoreDone || restoreError || showCrossServiceWarning || monthlyPrompt
   );
   // Напомнянето за копие се вижда само когато няма друг отворен прозорец; иначе остава „на опашка“ и
   // излиза след затварянето му, а датата на последното напомняне се записва чак при показването
@@ -348,6 +374,64 @@ const App = () => {
       setShowPendingModal(true);
     }
   }, [activeProfileId, recurringLoaded, recurringItems, pendingCheckDay, otherModalOpen, weeklyBackupVisible, pendingSnoozed]);
+
+  // „Месечна проверка“ при отваряне — предходният календарен месец спрямо деня на проверката
+  // (pendingCheckDay, т.е. и при нов ден без презареждане). Само правилата, създадени до този месец.
+  const autoCheckMonth = useMemo(() => getPreviousMonth(parseDate(pendingCheckDay) || new Date()), [pendingCheckDay]);
+  const autoCheckResults = useMemo(
+    () => (monthlyChecksLoaded && transactionsLoaded
+      ? evaluateChecks(monthlyChecks, transactions, autoCheckMonth.year, autoCheckMonth.month, { automatic: true })
+      : []),
+    [monthlyChecksLoaded, transactionsLoaded, monthlyChecks, transactions, autoCheckMonth]
+  );
+  // Прозорецът излиза след чакащите повтарящи се (те може да добавят липсващото) и преди напомнянето за
+  // копие, ако има поне едно червено правило — най-много веднъж на ден за профил (денят се пази в
+  // localStorage, затова и след презареждане). Ако всичко е наред — зелено съобщение веднъж за месеца.
+  useEffect(() => {
+    if (monthlyPrompt && monthlyPrompt.profileId !== activeProfileId) {
+      setMonthlyPrompt(null);
+      return;
+    }
+    if (!activeProfileId || !monthlyChecksLoaded || !transactionsLoaded || !recurringLoaded) return;
+    if (monthlyPrompt || showPendingModal || weeklyBackupVisible || otherModalOpen) return;
+    if (autoCheckResults.length === 0) return;
+    // Чакащите повтарящи се се показват първи: ефектът им отваря прозореца в същия рендер, затова тук
+    // се проверява дали има такива (без отложените с „Затвори“ — както в ефекта за чакащите)
+    const pending = recurringItems.length > 0 ? getPendingTransactions() : [];
+    const snoozed = pendingSnoozed[activeProfileId];
+    const pendingSnoozedToday = snoozed && snoozed.day === pendingCheckDay && pending.every((p) => snoozed.ids.includes(p.recurringId));
+    if (pending.length > 0 && !pendingSnoozedToday) return;
+    const { year, month } = autoCheckMonth;
+    if (hasMissing(autoCheckResults)) {
+      if (readStoredMap(MONTHLY_CHECK_SHOWN_KEY)[activeProfileId] === pendingCheckDay) return;
+      writeStoredMap(MONTHLY_CHECK_SHOWN_KEY, activeProfileId, pendingCheckDay);
+      setMonthlyPrompt({ profileId: activeProfileId, year, month });
+    } else {
+      const key = monthKey(year, month);
+      if (readStoredMap(MONTHLY_CHECK_OK_KEY)[activeProfileId] === key) return;
+      writeStoredMap(MONTHLY_CHECK_OK_KEY, activeProfileId, key);
+      const label = formatMonthLabel(year, month);
+      const more = autoCheckResults.some((r) => r.status === "more");
+      setMonthlyCheckToast(
+        `${capitalizeFirst(label)}: всичко е въведено ✓` +
+        (more ? " Има и повече от очакваното — вижте „Месечна проверка“." : "")
+      );
+    }
+  }, [monthlyPrompt, activeProfileId, monthlyChecksLoaded, transactionsLoaded, recurringLoaded, showPendingModal,
+    weeklyBackupVisible, otherModalOpen, autoCheckResults, recurringItems, getPendingTransactions, pendingSnoozed,
+    pendingCheckDay, autoCheckMonth]);
+  // Резултатите в отворения прозорец — за неговия месец, смятат се наново при всяка промяна
+  const monthlyPromptResults = useMemo(
+    () => (monthlyPrompt
+      ? evaluateChecks(monthlyChecks, transactions, monthlyPrompt.year, monthlyPrompt.month, { automatic: true })
+      : []),
+    [monthlyPrompt, monthlyChecks, transactions]
+  );
+  useEffect(() => {
+    if (!monthlyCheckToast) return;
+    const timer = setTimeout(() => setMonthlyCheckToast(""), 6000);
+    return () => clearTimeout(timer);
+  }, [monthlyCheckToast]);
   const driveSnapshotRef = useRef(null);
   const supabaseSnapshotRef = useRef(null);
   // Пауза на авто-качването след „Не качвай“ в пазача за рязък спад (до следващо отваряне)
@@ -3377,6 +3461,30 @@ const App = () => {
           onDelete={deleteRecurring}
           onClose={() => setShowRecurringModal(false)}
         />
+      )}
+      {monthlyPrompt && monthlyPrompt.profileId === activeProfileId && (
+        <MonthlyCheckPrompt
+          results={monthlyPromptResults}
+          monthLabel={formatMonthLabel(monthlyPrompt.year, monthlyPrompt.month)}
+          onSetSkipped={(id, skipped) => setMonthlyCheckSkipped(id, monthKey(monthlyPrompt.year, monthlyPrompt.month), skipped)}
+          onAddTransaction={() => {
+            setMonthlyPrompt(null);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onOpenRules={() => {
+            setMonthlyPrompt(null);
+            setShowMonthlyChecks(true);
+          }}
+          onClose={() => setMonthlyPrompt(null)}
+        />
+      )}
+      {monthlyCheckToast && (
+        <div className="fixed top-[calc(var(--banner-h)+1rem)] left-1/2 -translate-x-1/2 z-[100] rounded-xl shadow-lg px-4 py-3 max-w-sm w-full mx-4 border-2 bg-emerald-50 border-emerald-300">
+          <div className="flex justify-between items-start gap-2">
+            <p className="text-sm font-medium text-emerald-800">{monthlyCheckToast}</p>
+            <button onClick={() => setMonthlyCheckToast("")} className="text-emerald-400 hover:text-emerald-600 text-lg leading-none flex-shrink-0">×</button>
+          </div>
+        </div>
       )}
       {showMonthlyChecks && (
         <MonthlyChecksModal

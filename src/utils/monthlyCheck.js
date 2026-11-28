@@ -47,6 +47,9 @@ export const isMonthKey = (value) => typeof value === "string" && MONTH_KEY_RE.t
 // „ноември 2026“
 export const formatMonthLabel = (year, month) => `${MONTH_NAMES[month]} ${year}`;
 
+// „Ноември 2026“ — за начало на изречение
+export const capitalizeFirst = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+
 // Предходният календарен месец спрямо date (по подразбиране днес): { year, month }
 export const getPreviousMonth = (date = new Date()) => {
   const prev = new Date(date.getFullYear(), date.getMonth() - 1, 1);

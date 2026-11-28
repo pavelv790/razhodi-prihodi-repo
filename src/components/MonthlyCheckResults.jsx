@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { formatAmount } from "../utils/formatters";
-import { TYPE_LABELS, TYPE_BADGE, ruleTitle } from "../utils/monthlyCheck";
+import { TYPE_LABELS, TYPE_BADGE, ruleTitle, capitalizeFirst } from "../utils/monthlyCheck";
 
 // Резултатите на „Месечна проверка“ за един месец — общи за „Провери сега“ (MonthlyChecksModal) и за
 // автоматичния прозорец при отваряне. results — от evaluateChecks (вече подредени).
@@ -41,7 +41,7 @@ const MonthlyCheckResults = ({ results, monthLabel, onSetSkipped }) => {
         <p className="text-xs text-gray-400 text-center py-4">Няма активни правила за проверка</p>
       ) : (
         <p className={`text-xs font-medium px-1 ${missing ? "text-red-600" : "text-green-600"}`}>
-          {missing ? `Липсват ${missing} от ${results.length}` : `${monthLabel}: всичко е въведено ✓`}
+          {missing ? `Липсват ${missing} от ${results.length}` : `${capitalizeFirst(monthLabel)}: всичко е въведено ✓`}
         </p>
       )}
       {error && <p className="text-xs text-red-500 px-1">{error}</p>}
