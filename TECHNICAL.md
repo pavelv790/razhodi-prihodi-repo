@@ -9,7 +9,7 @@
 > Този файл замества и включва цялото съдържание на по-стария
 > `Техническо_описание_20260719.docx`.
 
-Последна актуализация: 2026-09-07
+Последна актуализация: 2026-11-29 (функцията „Месечна проверка“ — §6.8)
 
 ---
 
@@ -29,6 +29,7 @@
 - Месечна статистика и графики (recharts)
 - Няколко независими профила (различни хора на едно устройство)
 - Повтарящи се транзакции (наем, заплата и др.) с чакащи за потвърждение
+- „Месечна проверка“ — правила „за месеца трябва да има поне N транзакции от този вид“, проверка на предходния месец при отваряне (§6.8)
 - Импорт/експорт към Excel (`.xlsx`)
 - Локални резервни копия (`.json`) и възстановяване с обработка на конфликти
 - Облачни резервни копия: Google Drive и Supabase Storage
@@ -122,11 +123,11 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
         ┌────────────┬────────────┬────┴───────┬────────────┬─────────────┐
         ▼            ▼            ▼            ▼            ▼             ▼
   useProfiles  useTransactions useCategories useBudgets useCurrency  useRecurring
-  useSavedFilters  useGoogleDrive  useSupabaseStorage
+  useSavedFilters  useMonthlyChecks  useGoogleDrive  useSupabaseStorage
         │            │            │            │            │             │
         └────────────┴──────┬─────┴────────────┴────────────┴─────────────┘
                             ▼
-                    utils/db.js  →  IndexedDB (finance_db, версия 9)
+                    utils/db.js  →  IndexedDB (finance_db, версия 10)
 ```
 
 Ключови правила:
@@ -151,7 +152,7 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 
 ### 5.1 IndexedDB — `utils/db.js`
 
-- Име: `finance_db`, версия: **9**.
+- Име: `finance_db`, версия: **10** (10 — добавен store `monthly_checks`; старите store-ове не се пипат).
 - `openDB()` е синглтон (`dbPromise`), с retry при грешка (нулира промиса).
 - `onupgradeneeded` създава всички store-ове, ако липсват (без миграции на данни).
 - `req.onblocked` → `alert`, че приложението е отворено в друг таб със стара
@@ -169,6 +170,7 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 | `profiles` | `id` | `{ id, name, createdAt }` |
 | `recurring` | `id` | виж §6.7 |
 | `last_filter` | `id` | `{ id: <profileId>, fromDate, toDate, categories, description }` — store, добавен във версия 9 на базата |
+| `monthly_checks` | `id` | правилата на „Месечна проверка“ на всички профили (всяко с `profileId`) — виж §6.8; store, добавен във версия 10 на базата |
 
 ### 5.2 localStorage ключове
 
@@ -188,6 +190,8 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 | `drive_daily_backup_last` | `YYYY-MM-DD` | Ден на последното „daily“ качване в Drive |
 | `supabase_daily_backup_last` | `YYYY-MM-DD` | Ден на последното „daily“ качване в Облака |
 | `cross_service_switch_expected_until` | timestamp (ms) | До кога умишлено превключване Drive↔Облак да не показва „разкачени сте“ |
+| `monthly_check_shown_day` | JSON `{ [profileId]: "ДД/ММ/ГГГГ" }` | „Месечна проверка“: денят, в който автоматичният прозорец е показан за профила — най-много веднъж на ден (§6.8) |
+| `monthly_check_ok_month` | JSON `{ [profileId]: "ГГГГ-ММ" }` | „Месечна проверка“: проверяваният месец, за който е показано зеленото „всичко е въведено ✓“ — веднъж за месеца (§6.8) |
 
 ### 5.2.1 sessionStorage ключове
 
@@ -198,11 +202,11 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 ### 5.3 Формат на резервното копие (`.json`)
 
 Генерира се от `App.buildBackupData()` и `utils/backup.js → exportBackup()`.
-`version: "1.6"`.
+`version: "1.7"` (1.7 — добавено `monthlyChecks`).
 
 ```jsonc
 {
-  "version": "1.6",
+  "version": "1.7",
   "date": "<ISO>",
   "profiles": [{ "id", "name", "createdAt" }],
   "activeProfileId": "<id>",
@@ -215,9 +219,16 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   "budgets": { /* на активния профил */ },
   "profileCurrencies": { "<profileId>": { "currency", "rate" } },
   "profileBudgets": { "<profileId>": { "totalLimit", "categoryLimits", "fromDate", "toDate" } },
-  "recurringItems": [ /* всички профили */ ]
+  "recurringItems": [ /* всички профили */ ],
+  "monthlyChecks": [ /* правилата на „Месечна проверка“ на всички профили, виж §6.8 */ ]
 }
 ```
+
+`monthlyChecks` е незадължително: копие без него (до 1.6) се възстановява нормално и не пипа
+правилата на устройството. При проверката на копието (`validateAndMigrateBackup`) всяко правило
+минава през `normalizeCheck` (неправилните отпадат), правило без `id` получава
+`check_restored_<Date.now()>_<n>`, а при старо копие без профили правилата отиват в профила
+„По подразбиране“.
 
 `importBackup()` валидира наличието на `transactions`, `expenseCategories`,
 `incomeCategories`. Стари копия без `profiles` се мигрират към един профил
@@ -341,6 +352,114 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   `handleConfirmPending(toAdd)` добавя избраните транзакции и вика `markAsAdded` за
   **всеки** `recurringId` (дори при пропускане), за да не се трупат отново.
 
+### 6.8 „Месечна проверка“ — `useMonthlyChecks(profileId)` и `utils/monthlyCheck.js`
+
+Целта: да се хванат забравени ежемесечни разходи/приходи (наем, ток, заплата) и двойно въведени
+транзакции. Потребителят задава правила „за месеца трябва да има поне N транзакции от този вид“;
+при отваряне се проверява предходният календарен месец.
+
+**Модел на правило** (store `monthly_checks`, `keyPath: "id"`):
+
+```jsonc
+{
+  "id": "check_<Date.now()>",
+  "profileId": "<id>",
+  "type": "expense"|"income"|"any",     // "any" — „Без значение“: броят се и двата типа
+  "category": "…",
+  "description": "…",                   // "" — без значение; иначе частично, без главни/малки букви
+  "minCount": 1…999,                    // MAX_MIN_COUNT
+  "warnIfMore": true,                   // повече от minCount → оранжево „повече от очакваното“
+  "active": true,                       // изключено правило не се проверява
+  "skippedMonths": ["ГГГГ-ММ"],         // „Не очаквам за <месец>“
+  "startMonth": "ГГГГ-ММ"|null          // месецът на създаване — автоматичната проверка почва от него
+}
+```
+
+**`utils/monthlyCheck.js`** — чисти функции, без база и без React:
+
+- `normalizeCheck(raw)` — уеднаквява правило от базата или от копие; `null`, ако няма валиден тип
+  или категория; липсващите полета получават стойностите по подразбиране (`minCount` 1…999,
+  `warnIfMore`/`active` — `true`, `skippedMonths` без повторения и подредени).
+- `checkKey(rule)` — `тип::категория::описание` (trim, малки букви): „едно и също правило“ —
+  забрана за две еднакви правила в `MonthlyChecksModal`, „Обедини“ при възстановяване и
+  сравнението в прозореца „Ще бъдат изтрити или променени данни“.
+- `matchesCheck(rule, t)` — тип (освен при `any`), категория през `sameCategory`
+  (`utils/categoryMatch.js`), описание — частично.
+- `evaluateChecks(rules, transactions, year, month, { automatic })` — резултатите на активните
+  правила за месеца (`month` 0–11), подредени по `STATUS_ORDER`: `missing` (червено), `more`
+  (оранжево, само при `warnIfMore`), `skipped` (по-малко, но месецът е „Не очаквам“ — сиво), `ok`.
+  `automatic: true` пропуска правилата със `startMonth` след проверявания месец. Всеки резултат носи
+  `matches` и `duplicateIds` (транзакции с еднакви тип, дата и сума — „← еднакви“).
+- `hasHistoryUntil(transactions, year, month)` — има ли транзакция с дата до края на месеца; без
+  такава автоматичната проверка мълчи (нов профил, след „Изтрий всички данни“ — вариант Г).
+- Помощни: `getPreviousMonth`, `getCurrentMonthKey`, `monthKey`, `isMonthKey`, `formatMonthLabel`,
+  `capitalizeFirst`, `ruleTitle`, `TYPE_LABELS`, `TYPE_BADGE`, `hasMissing`.
+
+**`hooks/useMonthlyChecks.js`** — устроен като `useRecurring`: един store за всички профили, всяко
+правило се записва поотделно (`put`/`delete`), а списъкът в state се сменя само при успешен запис.
+Списъкът се пази заедно с профила, за който е зареден (`loaded.profileId`), затова веднага след смяна
+на профил `isLoaded` е `false` и `checks` е празен. Провалено четене не е „няма правила“ (`isLoaded`
+остава `false`, червената лента).
+
+- API: `checks`, `isLoaded`, `addCheck(fields)` (`startMonth` = текущият месец), `editCheck(id, updates)`,
+  `deleteCheck(id)`, `setMonthSkipped(id, key, skipped)`,
+  `renameCategory(type, oldName, newName, { includeAny })` (всички в една транзакция),
+  `deleteAllByProfile(profileId)` (при грешка хвърля — спира изтриването на профила),
+  `restoreChecks(items, targetProfileId)` (заменя правилата на профила; `true`/`false`).
+
+**Компоненти:**
+
+- `MonthlyChecksModal` — правилата (добавяне, редакция, изключване, изтриване; „⚠ Категорията вече
+  не съществува“, ако категорията я няма в списъка) и „Провери сега“ за избран месец (по
+  подразбиране — предходния; всички активни правила, без `startMonth`). Бутонът „Месечна проверка“
+  е до „Повтарящи се транзакции“ и не реагира, докато е отворен прозорецът с чакащите.
+- `MonthlyCheckResults` — списъкът с резултати, общ за „Провери сега“ и автоматичния прозорец;
+  „Не очаквам за <месец>“ / „Върни — очаквам за <месец>“.
+- `MonthlyCheckPrompt` — автоматичният прозорец „Проверка за <месец>“: „Добави транзакция“ и
+  „Разбрах“ затварят до следващия ден, „Промени правилата“ отваря `MonthlyChecksModal`.
+
+**Автоматична проверка (`App.jsx`):** `autoCheckMonth = getPreviousMonth(parseDate(pendingCheckDay))`
+— и при нов ден без презареждане. `autoCheckResults` се смятат само при заредени правила и транзакции
+и при `hasHistoryUntil`. Ефектът чака заредени повтарящи се и не излиза, докато има чакащи повтарящи
+се (освен отложените с „Затвори“ за деня), напомняне за копие или друг блокиращ прозорец
+(`otherModalOpen`); самият `monthlyPrompt` е в `otherModalOpen`, затова напомнянето за копие идва
+след него. Има `missing` → прозорецът, най-много веднъж на ден за профил (`monthly_check_shown_day`);
+иначе — зелено съобщение веднъж за месеца (`monthly_check_ok_month`). Оранжевото само по себе си
+не отваря прозореца.
+
+**Категории и профили:** `getMonthlyCheckUsage(type, name)` — правилата, които следват категорията:
+от същия тип винаги, „Без значение“ — само ако другият тип няма категория със същото име (иначе
+остават към нея; `CategoryManager` показва бележка). Преименуването е част `checks` в
+`applyCategoryRename` (с „Опитай пак“ при провал). При изтриване на категория правилата остават с
+„Категорията вече не съществува“. `handleDeleteProfile` трие правилата на профила и записите му в
+двата ключа от §5.2. „Изтрий всички данни“ не трие правилата.
+
+**Резервни копия (формат 1.7, §5.3):**
+
+- `buildBackupData` чете `monthly_checks` от базата за всички профили (всяко правило се записва
+  веднага, базата е актуална и за отворения профил); `offerActiveProfileBackup` — правилата на
+  отворения профил от паметта (чака и `monthlyChecksLoaded`); аварийното копие на `ErrorBoundary`
+  също чете store-а.
+- `normalizeBackupProfileIds` пренасочва `profileId` и на правилата (само ако копието ги има).
+- `finishRestoreForProfile`: копие без `monthlyChecks` не пипа правилата. „Замести“ — правилата от
+  копието; „Обедини“ — `mergeMonthlyChecks`: едно и също правило (по `id` или по `checkKey`) не се
+  дублира — остава това от устройството, а `skippedMonths` от двете се събират; новите от копието
+  се добавят. `restoreNewProfiles` — правилата на новия профил. И в двата случая `withFreeIds(...,
+  "check_")` дава нов `id` на правило, чийто `id` е зает от друг профил.
+- `buildRestoreLossReport` → `checks` (`diffRecords` по `checkKey`, полета `type`, `category`,
+  `description`, `minCount`, `warnIfMore`, `active`, `skippedMonths`; `startMonth` не се сравнява);
+  копие без правила — без разлики. `hasRestoreLoss` брои изчезващите и променените правила;
+  `RestoreLossModal` ги показва („Месечна проверка: …“ и три списъка в „Покажи всички разлики“).
+- Авто-качването (Drive и Облак) чака `monthlyChecksLoaded`, а `monthlyChecks` е в моментната снимка
+  — промяна само в правило също се качва.
+
+Решения на потребителя (2026-11): проверява се само предходният календарен месец; „поне N“;
+„Предупреди, ако са повече“ — включено по подразбиране; описанието — частично, без главни/малки;
+„Не очаквам за <месец>“ спира напомнянето за правилото и месеца; ново правило важи от месеца на
+създаването си; при възстановяване категориите на правилата не се добавят в списъка с категории
+(правило с липсваща категория остава с предупреждението); при „Обедини“ еднаквото съдържание се
+слива без въпрос (две еднакви правила броят едни и същи транзакции).
+
 ---
 
 ## 7. Utility модули (`src/utils/`)
@@ -359,7 +478,7 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 
 ### 7.3 `backup.js`
 
-- `exportBackup(...)` — сглобява обекта (version 1.6), сваля Blob като
+- `exportBackup(...)` — сглобява обекта (version 1.7), сваля Blob като
   `Финанси_Backup[_<profileName>]_DD.MM.YYYY.json`. `sanitizeFileName` маха
   `\ / : * ? " < > |`.
 - `importBackup(file)` — `FileReader` → `JSON.parse`, валидация, legacy миграция
@@ -454,6 +573,9 @@ state.
 | `BudgetModal` | Общ лимит + лимити по категории + период | — |
 | `RecurringModal` | CRUD на повтарящи се транзакции | **Да** — изтриване на запис |
 | `PendingRecurringModal` | Избор кои чакащи транзакции да се добавят; въвеждане на променлива сума | — |
+| `MonthlyChecksModal` | „Месечна проверка“: правилата и „Провери сега“ (§6.8) | **Да** — изтриване на правило |
+| `MonthlyCheckResults` | Резултатите на „Месечна проверка“ за месец, „Не очаквам“ (§6.8) | — |
+| `MonthlyCheckPrompt` | Автоматичният прозорец „Проверка за <месец>“ при отваряне (§6.8) | — |
 | `ProfileModal` | Превключване/създаване/преименуване/изтриване на профил; вход към Merge/Copy | **Да** — изтриване на профил |
 | `MergeProfileModal` | Импорт на транзакции от резервно копие на друг профил (филтри, дубликати) | — |
 | `CopyTransactionsModal` | Копиране на транзакции директно от друг локален профил | — |
@@ -461,7 +583,7 @@ state.
 | `ChartsModal` | 4 режима: Общо, Rolling avg (Общо/По категории), По категории, Pie chart | — |
 | `ImportExportModal` | Импорт/експорт Excel (`mode = "import" | "export"`) | Предупреждение при импорт (замества всичко) |
 | `DateInput` | Поле за дата, разделено на ДД/ММ/ГГГГ с авто-фокус | — |
-| `UserGuideModal` | Ръководство за потребителя (19 разгъваеми секции) | — |
+| `UserGuideModal` | Ръководство за потребителя (20 разгъваеми секции; „Месечна проверка“ — секция 10) | — |
 
 Общ визуален шаблон за модал: `fixed inset-0 bg-black/40 … z-50`, карта
 `bg-blue-50 rounded-2xl shadow-xl max-w-sm`. Toast за успех: зелена лента горе
@@ -571,7 +693,7 @@ const [autoUploadNotice, setAutoUploadNotice] = useState(null); // 'drive' | 'su
 
 Чете от IndexedDB данните на **всички** профили (категории, транзакции, филтри,
 повтарящи се, валути, бюджети), като за активния профил ползва актуалния React
-state. Връща обект version `1.6` (виж §5.3).
+state. Връща обект version `1.7` (виж §5.3; правилата на „Месечна проверка“ — §6.8).
 
 ### 10.3 `normalizeBackupProfileIds(data)`
 
@@ -1092,12 +1214,14 @@ src/
     useCurrency.js            # валута/курс по профил (+ deleteProfileCurrency)
     useSavedFilters.js        # запазени филтри (+ deleteProfileSavedFilters)
     useRecurring.js           # повтарящи се транзакции + getPendingDates
+    useMonthlyChecks.js       # правилата на „Месечна проверка“ по профил (store monthly_checks)
     useGoogleDrive.js         # Google Drive връзка/качване/сваляне (OAuth през Supabase)
     useSupabaseStorage.js     # Облак: auth (имейл/парола) + Storage качване/сваляне
   utils/
-    db.js                     # IndexedDB (finance_db v9), openDB, reportDBError
-    backup.js                 # exportBackup / importBackup (.json, v1.6)
+    db.js                     # IndexedDB (finance_db v10), openDB, reportDBError
+    backup.js                 # exportBackup / importBackup / validateAndMigrateBackup (.json, v1.7)
     formatters.js             # дати "DD/MM/YYYY", суми, помощници за месец
+    monthlyCheck.js           # „Месечна проверка“: модел, normalizeCheck, checkKey, evaluateChecks
     excel.js                  # exportToExcel / importFromExcel / findDuplicates / exportMonthlyStatsToExcel
     supabase.js               # споделен Supabase клиент
     supabaseAuth.js           # signUp/signIn/signOut/getSession/resetPassword
