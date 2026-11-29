@@ -10,11 +10,11 @@ const readAll = async (db, store) =>
     req.onerror = () => reject(req.error);
   });
 
-// Събира резервното копие директно от IndexedDB (без React state), във формата на buildBackupData (version "1.6").
+// Събира резервното копие директно от IndexedDB (без React state), във формата на buildBackupData (version "1.7").
 // Активният профил е от localStorage "active_profile_id" (както в useProfiles), иначе първият.
 const buildBackupFromDB = async () => {
   const db = await openDB();
-  const [profiles, transactions, savedFilters, recurringItems, catRecords, currencyRecords, budgetRecords] =
+  const [profiles, transactions, savedFilters, recurringItems, catRecords, currencyRecords, budgetRecords, monthlyChecks] =
     await Promise.all([
       readAll(db, "profiles"),
       readAll(db, "transactions"),
@@ -23,6 +23,7 @@ const buildBackupFromDB = async () => {
       readAll(db, "categories"),
       readAll(db, "currency"),
       readAll(db, "budgets"),
+      readAll(db, "monthly_checks"),
     ]);
 
   let savedId = null;
@@ -59,7 +60,7 @@ const buildBackupFromDB = async () => {
 
   return {
     backup: {
-      version: "1.6",
+      version: "1.7",
       date: today.toISOString(),
       profiles,
       activeProfileId,
@@ -74,6 +75,7 @@ const buildBackupFromDB = async () => {
       profileCurrencies,
       profileBudgets,
       recurringItems,
+      monthlyChecks,
     },
     profileName: activeProfile?.name || "",
   };

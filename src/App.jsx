@@ -29,7 +29,7 @@ import { useRecurring } from "./hooks/useRecurring";
 import MonthlyChecksModal from "./components/MonthlyChecksModal";
 import { useMonthlyChecks } from "./hooks/useMonthlyChecks";
 import MonthlyCheckPrompt from "./components/MonthlyCheckPrompt";
-import { evaluateChecks, getPreviousMonth, monthKey, hasMissing, hasHistoryUntil, formatMonthLabel, capitalizeFirst, TYPE_LABELS as CHECK_TYPE_LABELS, ruleTitle } from "./utils/monthlyCheck";
+import { evaluateChecks, getPreviousMonth, monthKey, hasMissing, hasHistoryUntil, formatMonthLabel, capitalizeFirst, TYPE_LABELS as CHECK_TYPE_LABELS, ruleTitle, checkKey } from "./utils/monthlyCheck";
 import UserGuideModal from "./components/UserGuideModal";
 import RestoreLossModal from "./components/RestoreLossModal";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
@@ -102,6 +102,24 @@ const mergeRecurring = (local, fromBackup) => {
   });
   return { items: mergeByIdAndKey(kept, fromBackup, recurringKey), newerDates };
 };
+// „Обедини“ за правилата на „Месечна проверка“: същото правило (по id или по вид, категория и описание)
+// не се дублира — остава това от устройството, а месеците „Не очаквам“ от двете се събират
+// (решения от 2026-11-28: по съдържание и по id, т.е. и при правило, редактирано след копието)
+const mergeMonthlyChecks = (local, fromBackup) => {
+  const backupById = new Map(fromBackup.map((r) => [r.id, r]));
+  const backupByKey = new Map();
+  fromBackup.forEach((r) => {
+    const k = checkKey(r);
+    backupByKey.set(k, [...(backupByKey.get(k) || []), r]);
+  });
+  const kept = local.map((r) => {
+    const same = [backupById.get(r.id), ...(backupByKey.get(checkKey(r)) || [])].filter(Boolean);
+    const months = same.flatMap((b) => (Array.isArray(b.skippedMonths) ? b.skippedMonths : []));
+    if (months.length === 0) return r;
+    return { ...r, skippedMonths: [...new Set([...(r.skippedMonths || []), ...months])].sort() };
+  });
+  return mergeByIdAndKey(kept, fromBackup, checkKey);
+};
 // Запис от копието с id, който на устройството е на ДРУГ профил, би го презаписал (запис по id) →
 // получава нов id; иначе id-то се пази, за да познае следващото „Обедини“ същия запис
 const withFreeIds = async (storeName, profileId, records, prefix) => {
@@ -124,7 +142,7 @@ const ensureSaved = (ok) => {
 
 // Резервното копие се прави цяло или изобщо не (одит 2026-10, 7-02)
 const BACKUP_READ_ERROR = "Данните на устройството не могат да бъдат прочетени — резервното копие не е направено.";
-const BACKUP_STORES = ["categories", "transactions", "saved_filters", "recurring", "currency", "budgets"];
+const BACKUP_STORES = ["categories", "transactions", "saved_filters", "recurring", "currency", "budgets", "monthly_checks"];
 const autoUploadReadError = (where) =>
   `⚠️ Автоматичното качване в ${where} не беше направено: данните на устройството не могат да бъдат прочетени.`;
 
@@ -190,6 +208,7 @@ const App = () => {
     setMonthSkipped: setMonthlyCheckSkipped,
     renameCategory: renameMonthlyCheckCategory,
     deleteAllByProfile: deleteAllMonthlyChecksByProfile,
+    restoreChecks: restoreMonthlyChecks,
     isLoaded: monthlyChecksLoaded,
   } = useMonthlyChecks(activeProfileId);
 
@@ -929,9 +948,10 @@ const App = () => {
   };
 
   useEffect(() => {
-    if (!profilesLoaded || !transactionsLoaded || !categoriesLoaded || !filtersLoaded || !currencyLoaded || !budgetsLoaded || !recurringLoaded) return;
-    // всичко, което влиза в копието — и повтарящите се, бюджетите и валутата (одит 2026-10, 3-09)
-    const snap = [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate];
+    if (!profilesLoaded || !transactionsLoaded || !categoriesLoaded || !filtersLoaded || !currencyLoaded || !budgetsLoaded || !recurringLoaded || !monthlyChecksLoaded) return;
+    // всичко, което влиза в копието — и повтарящите се, бюджетите и валутата (одит 2026-10, 3-09),
+    // и правилата на „Месечна проверка“
+    const snap = [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks];
     const prev = driveSnapshotRef.current;
     const dataChanged = prev !== null && snap.some((v, i) => v !== prev[i]);
     driveSnapshotRef.current = snap;
@@ -984,12 +1004,13 @@ const App = () => {
     }
     // pendingCheckDay: при връщане към отворено приложение в нов ден „Веднъж дневно“ се проверява
     // наново, без да чака промяна в данните (одит 2026-10, 3-13); onlineCount — некачените промени (3-08)
-  }, [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, driveAutoSync, driveConnected, pendingBackup, pendingCheckDay, onlineCount]);
+  }, [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks, driveAutoSync, driveConnected, pendingBackup, pendingCheckDay, onlineCount]);
   
   useEffect(() => {
-    if (!profilesLoaded || !transactionsLoaded || !categoriesLoaded || !filtersLoaded || !currencyLoaded || !budgetsLoaded || !recurringLoaded) return;
-    // всичко, което влиза в копието — и повтарящите се, бюджетите и валутата (одит 2026-10, 3-09)
-    const snap = [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate];
+    if (!profilesLoaded || !transactionsLoaded || !categoriesLoaded || !filtersLoaded || !currencyLoaded || !budgetsLoaded || !recurringLoaded || !monthlyChecksLoaded) return;
+    // всичко, което влиза в копието — и повтарящите се, бюджетите и валутата (одит 2026-10, 3-09),
+    // и правилата на „Месечна проверка“
+    const snap = [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks];
     const prev = supabaseSnapshotRef.current;
     const dataChanged = prev !== null && snap.some((v, i) => v !== prev[i]);
     supabaseSnapshotRef.current = snap;
@@ -1032,7 +1053,7 @@ const App = () => {
     }
     // pendingCheckDay: при връщане към отворено приложение в нов ден „Веднъж дневно“ се проверява
     // наново, без да чака промяна в данните (одит 2026-10, 3-13); onlineCount — некачените промени (3-08)
-  }, [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, supabaseAutoSync, supabaseConnected, supabaseEnabled, pendingBackup, pendingCheckDay, onlineCount]);
+  }, [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks, supabaseAutoSync, supabaseConnected, supabaseEnabled, pendingBackup, pendingCheckDay, onlineCount]);
 
   // За авто-качването: да не покрива вече отворен прозорец за потвърждение
   useEffect(() => {
@@ -1557,6 +1578,11 @@ const App = () => {
         const profileRecurring = backupData.recurringItems.filter((r) => r.profileId === bp.id);
         ensureSaved(await restoreRecurring(await withFreeIds("recurring", bp.id, profileRecurring, "recurring_"), bp.id));
       }
+      // Правила на „Месечна проверка“
+      if (backupData.monthlyChecks) {
+        const profileChecks = backupData.monthlyChecks.filter((r) => r.profileId === bp.id);
+        ensureSaved(await restoreMonthlyChecks(await withFreeIds("monthly_checks", bp.id, profileChecks, "check_"), bp.id));
+      }
       completedRestoreProfilesRef.current.push({ id: bp.id, name: bp.name, choice: "backup" });
       restoreCurrentProfileRef.current = null;
     }
@@ -1653,7 +1679,7 @@ const App = () => {
     const activeCurrency = allProfileCurrencies[activeProfileId];
 
     const backup = {
-      version: "1.6",
+      version: "1.7",
       date: new Date().toISOString(),
       profiles,
       activeProfileId,
@@ -1669,13 +1695,15 @@ const App = () => {
       profileCurrencies: allProfileCurrencies,
       profileBudgets: allProfileBudgets,
       recurringItems: read.recurring,
+      // Правилата се записват веднага при всяка промяна — базата е актуална и за отворения профил
+      monthlyChecks: read.monthly_checks,
     };
     backupReadAtRef.current.set(backup, readAt);
     return backup;
   };
 
   const downloadBackupFile = (data, onlyProfile = false) => {
-    exportBackup(data.transactions, data.expenseCategories, data.incomeCategories, data.savedFilters, data.currency, data.rate, data.budgets, data.profiles, data.activeProfileId, data.recurringItems, activeProfile?.name, data.profileCategories, data.profileCurrencies, data.profileBudgets, onlyProfile);
+    exportBackup(data.transactions, data.expenseCategories, data.incomeCategories, data.savedFilters, data.currency, data.rate, data.budgets, data.profiles, data.activeProfileId, data.recurringItems, activeProfile?.name, data.profileCategories, data.profileCurrencies, data.profileBudgets, data.monthlyChecks, onlyProfile);
     // Копие само на един профил не е пълно резервно копие — напомнянето за седмично копие остава
     if (onlyProfile) return;
     const now = new Date().toISOString();
@@ -1687,7 +1715,7 @@ const App = () => {
   // лента съветва да се спаси. Копието е цяло за този профил, а другите профили ги няма в него,
   // затова възстановяването му не ги пипа (7-02).
   const offerActiveProfileBackup = (message) => {
-    const inMemory = activeProfile && transactionsLoaded && categoriesLoaded && currencyLoaded && budgetsLoaded && filtersLoaded && recurringLoaded;
+    const inMemory = activeProfile && transactionsLoaded && categoriesLoaded && currencyLoaded && budgetsLoaded && filtersLoaded && recurringLoaded && monthlyChecksLoaded;
     if (!inMemory) {
       alert(message);
       return;
@@ -1712,6 +1740,7 @@ const App = () => {
         profileCurrencies: { [activeProfileId]: { currency, rate } },
         profileBudgets: { [activeProfileId]: budgets },
         recurringItems,
+        monthlyChecks,
       }, true),
     });
   };
@@ -1960,6 +1989,8 @@ const App = () => {
       savedFilters: (data.savedFilters || []).map((f) => ({ ...f, profileId: remapId(f.profileId) })),
       recurringItems: (data.recurringItems || []).map((r) => ({ ...r, profileId: remapId(r.profileId) })),
     };
+    // Без правила в копието (преди 1.7) полето остава липсващо — възстановяването не пипа правилата
+    if (data.monthlyChecks) newData.monthlyChecks = data.monthlyChecks.map((r) => ({ ...r, profileId: remapId(r.profileId) }));
     if (data.profileCategories) {
       const remapped = {};
       Object.entries(data.profileCategories).forEach(([id, val]) => { remapped[remapId(id)] = val; });
@@ -2010,6 +2041,12 @@ const App = () => {
         ));
       }
       ensureSaved(await restoreRecurring(await withFreeIds("recurring", bp.id, items, "recurring_"), bp.id));
+    }
+    // Правилата на „Месечна проверка“: копие без тях (преди 1.7) не пипа правилата на устройството
+    if (backupData.monthlyChecks) {
+      let checks = backupData.monthlyChecks.filter((r) => r.profileId === bp.id);
+      if (choice === "merge") checks = mergeMonthlyChecks(await getProfileRecords("monthly_checks", bp.id), checks);
+      ensureSaved(await restoreMonthlyChecks(await withFreeIds("monthly_checks", bp.id, checks, "check_"), bp.id));
     }
     return notes;
   };
@@ -2113,6 +2150,7 @@ const App = () => {
           budgets,
           recurring: recurringItems,
           filters: savedFilters,
+          checks: monthlyChecks,
         };
       } else {
         const storedCategories = (await runTx("categories", "readonly", (store) => store.get(bp.id)))?.categories;
@@ -2128,6 +2166,7 @@ const App = () => {
           budgets: (await runTx("budgets", "readonly", (store) => store.get(bp.id))) || null,
           recurring: await getProfileRecords("recurring", bp.id),
           filters: await getProfileRecords("saved_filters", bp.id),
+          checks: await getProfileRecords("monthly_checks", bp.id),
         };
       }
       const settings = backupProfileSettings(backupData, bp.id);
@@ -2156,6 +2195,15 @@ const App = () => {
           filterKey,
           ["name", "fromDate", "toDate", "categories", "description"],
         ),
+        // Копие без правила (преди 1.7) не ги пипа — тогава няма разлики
+        checks: backupData.monthlyChecks
+          ? diffRecords(
+            local.checks,
+            backupData.monthlyChecks.filter((r) => r.profileId === bp.id),
+            checkKey,
+            ["type", "category", "description", "minCount", "warnIfMore", "active", "skippedMonths"],
+          )
+          : { lost: [], appearing: [], changed: [] },
       };
       report.push({ ...entry, hasLoss: hasRestoreLoss(entry) });
     }

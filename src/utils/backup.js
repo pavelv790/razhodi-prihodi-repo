@@ -1,12 +1,14 @@
 import { validCurrency } from "../hooks/useCurrency";
+import { normalizeCheck } from "./monthlyCheck";
 
 const sanitizeFileName = (name) => (name || "").replace(/[\/\\:*?"<>|]/g, "-");
 
 // onlyProfile: копие само на активния профил от паметта, свалено при грешка в базата (одит 2026-10, 7-02)
-export const exportBackup = (transactions, expenseCategories, incomeCategories, savedFilters, currency, rate, budgets, profiles, activeProfileId, recurringItems, profileName, allProfileCategories, profileCurrencies, profileBudgets, onlyProfile = false) => {
+// 1.7 — добавено monthlyChecks (правилата на „Месечна проверка“ на всички профили)
+export const exportBackup = (transactions, expenseCategories, incomeCategories, savedFilters, currency, rate, budgets, profiles, activeProfileId, recurringItems, profileName, allProfileCategories, profileCurrencies, profileBudgets, monthlyChecks, onlyProfile = false) => {
   const profileCategories = allProfileCategories || { [activeProfileId]: { expense: expenseCategories, income: incomeCategories } };
   const backup = {
-    version: "1.6",
+    version: "1.7",
     date: new Date().toISOString(),
     ...(onlyProfile ? { onlyProfile: true } : {}),
     profiles,
@@ -22,6 +24,7 @@ export const exportBackup = (transactions, expenseCategories, incomeCategories, 
     profileCurrencies: profileCurrencies || {},
     profileBudgets: profileBudgets || {},
     recurringItems,
+    monthlyChecks,
   };
 
   const blob = new Blob([JSON.stringify(backup, null, 2)], {
@@ -97,6 +100,17 @@ export const validateAndMigrateBackup = (raw) => {
     savedFilters: optionalList(raw.savedFilters),
     recurringItems: optionalList(raw.recurringItems),
   };
+  // Правилата на „Месечна проверка“ (от 1.7): липсват → остават липсващи и възстановяването не пипа
+  // правилата на устройството. Неправилните отпадат; правило без id получава нов (id-то е ключът в базата)
+  const monthlyChecks = optionalList(raw.monthlyChecks);
+  if (monthlyChecks) {
+    data.monthlyChecks = monthlyChecks
+      .map(normalizeCheck)
+      .filter(Boolean)
+      .map((r, i) => (typeof r.id === "string" && r.id ? r : { ...r, id: `check_restored_${Date.now()}_${i}` }));
+  } else {
+    delete data.monthlyChecks;
+  }
 
   const profiles = (raw.profiles || []).filter(isPlainObject);
   if (profiles.some((p) => typeof p.id !== "string" || !p.id)) throw new Error(INVALID_BACKUP);
@@ -146,7 +160,7 @@ export const validateAndMigrateBackup = (raw) => {
 
   // Старо копие (без профили): всичко отива в един профил „По подразбиране“
   if (data.profiles.length === 0) {
-    if (data.transactions.length === 0 && !data.recurringItems?.length && !data.savedFilters?.length) {
+    if (data.transactions.length === 0 && !data.recurringItems?.length && !data.savedFilters?.length && !data.monthlyChecks?.length) {
       throw new Error(EMPTY_BACKUP);
     }
     data.profiles = [{ id: LEGACY_PROFILE_ID, name: "По подразбиране", createdAt: new Date().toISOString() }];
@@ -155,6 +169,7 @@ export const validateAndMigrateBackup = (raw) => {
     data.transactions = data.transactions.map(toLegacy);
     if (data.savedFilters) data.savedFilters = data.savedFilters.map(toLegacy);
     if (data.recurringItems) data.recurringItems = data.recurringItems.map(toLegacy);
+    if (data.monthlyChecks) data.monthlyChecks = data.monthlyChecks.map(toLegacy);
   }
 
   return data;

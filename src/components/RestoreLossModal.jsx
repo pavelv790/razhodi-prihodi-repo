@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { formatAmount, formatDate } from "../utils/formatters";
+import { TYPE_LABELS as CHECK_TYPE_LABELS, ruleTitle, isMonthKey, formatMonthLabel } from "../utils/monthlyCheck";
 
 // Прозорец преди „Замести“ при възстановяване, когато нещо на устройството ще изчезне или ще се
 // промени (одит 2026-10, 3-16). report — по един запис за всеки профил със „Замести“ (виж restoreDiff.js)
@@ -11,6 +12,10 @@ const PERIOD_LABEL = { daily: "Всеки ден", weekly: "Всяка седм�
 const RECURRING_FIELD_LABEL = {
   type: "Тип", category: "Категория", amount: "Сума", variableAmount: "Променлива сума", description: "Описание",
   startDate: "Начална дата", endDate: "Крайна дата", period: "Период", customDays: "Брой дни", lastAdded: "Последно добавяне",
+};
+const CHECK_FIELD_LABEL = {
+  type: "Тип", category: "Категория", description: "Описание", minCount: "Поне", warnIfMore: "Предупреди, ако са повече",
+  active: "Включено", skippedMonths: "Не очаквам за",
 };
 const FILTER_FIELD_LABEL = { name: "Име", fromDate: "От дата", toDate: "До дата", categories: "Категории", description: "Описание" };
 
@@ -26,6 +31,16 @@ const fieldValue = (field, v) => {
   if (field === "period") return PERIOD_LABEL[v] || v;
   if (Array.isArray(v)) return v.join(", ");
   return String(v);
+};
+
+// Правило на „Месечна проверка“: „Разход · Наем „Дианабад“ · поне 1“
+const checkLine = (x) => `${CHECK_TYPE_LABELS[x.type] || x.type} · ${ruleTitle(x)} · поне ${x.minCount}`;
+// „2026-07“ → „юли 2026“
+const monthText = (key) => (isMonthKey(key) ? formatMonthLabel(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1) : key);
+const checkFieldValue = (field, v) => {
+  if (field === "type") return CHECK_TYPE_LABELS[v] || v;
+  if (field === "skippedMonths" && Array.isArray(v)) return fieldValue(field, v.map(monthText));
+  return fieldValue(field, v);
 };
 
 const txLine = (t) => [
@@ -67,6 +82,10 @@ const summaryLines = (r) => {
   if (r.filters.lost.length) filParts.push(`${r.filters.lost.length === 1 ? "изчезва" : "изчезват"} ${r.filters.lost.map((f) => `„${f.name}“`).join(", ")}`);
   if (r.filters.changed.length) filParts.push(`${plural(r.filters.changed.length, "е променен", "са променени")}`);
   if (filParts.length) lines.push(`Запазени филтри: ${filParts.join(", ")}`);
+  const chkParts = [];
+  if (r.checks.lost.length) chkParts.push(`${r.checks.lost.length === 1 ? "изчезва" : "изчезват"} ${r.checks.lost.map((x) => `„${ruleTitle(x)}“`).join(", ")}`);
+  if (r.checks.changed.length) chkParts.push(`${plural(r.checks.changed.length, "е променено", "са променени")}`);
+  if (chkParts.length) lines.push(`Месечна проверка: ${chkParts.join(", ")}`);
   return lines;
 };
 
@@ -74,7 +93,8 @@ const restoreDiffCount = (r) =>
   r.transactions.lost.length + r.transactions.appearing.length + r.transactions.changed.length +
   r.categories.lost.length + r.categories.added.length + r.budgets.length + (r.currency ? 1 : 0) +
   r.recurring.lost.length + r.recurring.appearing.length + r.recurring.changed.length +
-  r.filters.lost.length + r.filters.appearing.length + r.filters.changed.length;
+  r.filters.lost.length + r.filters.appearing.length + r.filters.changed.length +
+  r.checks.lost.length + r.checks.appearing.length + r.checks.changed.length;
 
 // Списък по 50 с „Покажи още“ (на телефона хиляди редове наведнъж се бавят)
 const PagedList = ({ title, items, render, tone }) => {
@@ -136,6 +156,14 @@ const ProfileDetails = ({ r }) => (
       render={(c) => `${c.from.name}: ${c.fields.map((f) => `${FILTER_FIELD_LABEL[f]} ${fieldValue(f, c.from[f])} → ${fieldValue(f, c.to[f])}`).join("; ")}`}
     />
     <PagedList title="Запазени филтри, които се появяват" tone="text-green-700" items={r.filters.appearing} render={(f) => f.name} />
+    <PagedList title="Правила за месечна проверка, които изчезват" tone="text-red-600" items={r.checks.lost} render={checkLine} />
+    <PagedList
+      title="Променени правила за месечна проверка"
+      tone="text-orange-600"
+      items={r.checks.changed}
+      render={(c) => `${ruleTitle(c.from)}: ${c.fields.map((f) => `${CHECK_FIELD_LABEL[f]} ${checkFieldValue(f, c.from[f])} → ${checkFieldValue(f, c.to[f])}`).join("; ")}`}
+    />
+    <PagedList title="Правила за месечна проверка, които се появяват" tone="text-green-700" items={r.checks.appearing} render={checkLine} />
   </div>
 );
 

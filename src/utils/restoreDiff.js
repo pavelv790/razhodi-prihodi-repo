@@ -76,7 +76,7 @@ export const diffTransactions = (local, backup) => {
   };
 };
 
-// Повтарящи се и филтри: първо по id, после по ключа (същият като при „Обедини“).
+// Повтарящи се, филтри и правилата на „Месечна проверка“: първо по id, после по ключа (същият като при „Обедини“).
 // fields — полетата, които се сравняват; changed[].fields — кои от тях са различни
 export const diffRecords = (local, backup, key, fields) => {
   const differentFields = (a, b) => fields.filter((f) => JSON.stringify(a[f] ?? null) !== JSON.stringify(b[f] ?? null));
@@ -147,4 +147,5 @@ export const hasRestoreLoss = (r) =>
   r.transactions.lost.length > 0 || r.transactions.changed.length > 0 ||
   r.categories.lost.length > 0 || r.budgets.length > 0 || !!r.currency ||
   r.recurring.lost.length > 0 || r.recurring.changed.length > 0 ||
-  r.filters.lost.length > 0 || r.filters.changed.length > 0;
+  r.filters.lost.length > 0 || r.filters.changed.length > 0 ||
+  r.checks.lost.length > 0 || r.checks.changed.length > 0;
