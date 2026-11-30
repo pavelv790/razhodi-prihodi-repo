@@ -34,8 +34,10 @@ const applyCell = (cell, value, bgColor, opts = {}) => {
   }
 };
 
-const applyFormulaCell = (cell, formula, bgColor) => {
-  cell.value = { formula };
+// result е кешираният резултат — без него мобилни прегледачи и прегледът в имейл/облак показват празна клетка;
+// Excel и LibreOffice пак преизчисляват формулата при отваряне (одит 2026-10, 5-21)
+const applyFormulaCell = (cell, formula, bgColor, result) => {
+  cell.value = { formula, result };
   cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF" + bgColor } };
   cell.font = { name: "Calibri", size: 11, bold: false };
   cell.alignment = { horizontal: "right", vertical: "middle" };
@@ -132,41 +134,50 @@ export const exportToExcel = (
       r++;
     };
 
-    const catRow = (cat, type) => {
+    // Сумите на формулите се смятат тук, в реда на клетките (като SUM в Excel), и отиват като кеширан резултат (5-21)
+    const expMonthTotals = new Array(12).fill(0);
+    const incMonthTotals = new Array(12).fill(0);
+
+    const catRow = (cat, type, monthTotals) => {
       const bg = type === "expense" ? COLOR.expRowBg : COLOR.incRowBg;
       applyCell(ws.getCell("A" + r), cat, bg);
+      let rowSum = 0;
       for (let m = 1; m <= 12; m++) {
-        const amt = getAmount(year, m, type, cat);
-        applyCell(ws.getCell(colLetter(m) + r), amt || 0, COLOR.white, { align: "right" });
+        const amt = getAmount(year, m, type, cat) || 0;
+        applyCell(ws.getCell(colLetter(m) + r), amt, COLOR.white, { align: "right" });
+        rowSum += amt;
+        monthTotals[m - 1] += amt;
       }
-      applyFormulaCell(ws.getCell(colLetter(13) + r), "SUM(B" + r + ":M" + r + ")", COLOR.sumNBg);
+      applyFormulaCell(ws.getCell(colLetter(13) + r), "SUM(B" + r + ":M" + r + ")", COLOR.sumNBg, rowSum);
       r++;
     };
 
-    const totalRow = (startR, endR) => {
+    const totalRow = (startR, endR, monthTotals) => {
       applyCell(ws.getCell("A" + r), "ОБЩО ЗА МЕСЕЦА", COLOR.totalBg);
+      let grand = 0;
       for (let m = 1; m <= 12; m++) {
         const cl = colLetter(m);
         const formula = startR <= endR ? "SUM(" + cl + startR + ":" + cl + endR + ")" : "0";
-        applyFormulaCell(ws.getCell(cl + r), formula, COLOR.totalBg);
+        applyFormulaCell(ws.getCell(cl + r), formula, COLOR.totalBg, monthTotals[m - 1]);
+        grand += monthTotals[m - 1];
       }
-      applyFormulaCell(ws.getCell(colLetter(13) + r), "SUM(B" + r + ":M" + r + ")", COLOR.totalBg);
+      applyFormulaCell(ws.getCell(colLetter(13) + r), "SUM(B" + r + ":M" + r + ")", COLOR.totalBg, grand);
       r++;
     };
 
     titleRow("РАЗХОДИ");
     const expStart = r;
-    activeExpCats.forEach((cat) => catRow(cat, "expense"));
+    activeExpCats.forEach((cat) => catRow(cat, "expense", expMonthTotals));
     const expEnd = r - 1;
-    totalRow(expStart, expEnd);
+    totalRow(expStart, expEnd, expMonthTotals);
 
     r++;
 
     titleRow("ПРИХОДИ");
     const incStart = r;
-    activeIncCats.forEach((cat) => catRow(cat, "income"));
+    activeIncCats.forEach((cat) => catRow(cat, "income", incMonthTotals));
     const incEnd = r - 1;
-    totalRow(incStart, incEnd);
+    totalRow(incStart, incEnd, incMonthTotals);
 
     r++;
 
@@ -179,20 +190,21 @@ export const exportToExcel = (
     r++;
 
     applyCell(ws.getCell("A" + r), "", COLOR.titleBg);
+    let balanceSum = 0;
     for (let m = 1; m <= 12; m++) {
-      const inc = activeIncCats.reduce((s, cat) => s + getAmount(year, m, "income", cat), 0);
-      const exp = activeExpCats.reduce((s, cat) => s + getAmount(year, m, "expense", cat), 0);
-      const bal = inc - exp;
+      // Същите суми като в редовете „ОБЩО ЗА МЕСЕЦА“ — същото число, без ново обхождане на категориите
+      const bal = incMonthTotals[m - 1] - expMonthTotals[m - 1];
+      balanceSum += bal;
       const cl = colLetter(m);
       const balCell = ws.getCell(cl + r);
-      balCell.value = { formula: cl + (incEnd + 1) + "-" + cl + (expEnd + 1) };
+      balCell.value = { formula: cl + (incEnd + 1) + "-" + cl + (expEnd + 1), result: bal };
       balCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF" + (bal >= 0 ? "C6EFCE" : "FFC7CE") } };
       balCell.font = { name: "Calibri", size: 11, bold: false };
       balCell.alignment = { horizontal: "right", vertical: "middle" };
       balCell.border = border;
       balCell.numFmt = "0.00";
     }
-    applyFormulaCell(ws.getCell(colLetter(13) + r), "SUM(B" + r + ":M" + r + ")", COLOR.sumNBg);
+    applyFormulaCell(ws.getCell(colLetter(13) + r), "SUM(B" + r + ":M" + r + ")", COLOR.sumNBg, balanceSum);
     r++;
 
     ws.mergeCells("A" + balanceHeaderRow + ":A" + (balanceHeaderRow + 1));
@@ -421,23 +433,31 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
       applyCell(ws.getCell(colLetter(months.length + 1) + r), "СУМА", COLOR.sumColBg, { bold: true, align: "center" });
       r++;
       const catsStartR = r;
+      // Сумите на формулите се смятат тук, в реда на клетките, и отиват като кеширан резултат (одит 2026-10, 5-21)
+      const monthTotals = new Array(months.length).fill(0);
 
       cats.forEach((cat) => {
         applyCell(ws.getCell("A" + r), cat, rowBg);
+        let rowSum = 0;
         months.forEach((m, i) => {
           const avg = getRollingAverage(cat, type, year, m);
-          applyCell(ws.getCell(colLetter(i + 1) + r), avg > 0 ? Math.round(avg * 100) / 100 : 0, COLOR.white, { align: "right" });
+          const shown = avg > 0 ? Math.round(avg * 100) / 100 : 0;
+          applyCell(ws.getCell(colLetter(i + 1) + r), shown, COLOR.white, { align: "right" });
+          rowSum += shown;
+          monthTotals[i] += shown;
         });
-        applyFormulaCell(ws.getCell(colLetter(months.length + 1) + r), "SUM(B" + r + ":" + colLetter(months.length) + r + ")", COLOR.sumNBg);
+        applyFormulaCell(ws.getCell(colLetter(months.length + 1) + r), "SUM(B" + r + ":" + colLetter(months.length) + r + ")", COLOR.sumNBg, rowSum);
         r++;
       });
 
       applyCell(ws.getCell("A" + r), "ОБЩО", COLOR.totalBg, { bold: true });
+      let grand = 0;
       months.forEach((m, i) => {
         const cl = colLetter(i + 1);
-        applyFormulaCell(ws.getCell(cl + r), "SUM(" + cl + catsStartR + ":" + cl + (r - 1) + ")", COLOR.totalBg);
+        applyFormulaCell(ws.getCell(cl + r), "SUM(" + cl + catsStartR + ":" + cl + (r - 1) + ")", COLOR.totalBg, monthTotals[i]);
+        grand += monthTotals[i];
       });
-      applyFormulaCell(ws.getCell(colLetter(months.length + 1) + r), "SUM(B" + r + ":" + colLetter(months.length) + r + ")", COLOR.totalBg);
+      applyFormulaCell(ws.getCell(colLetter(months.length + 1) + r), "SUM(B" + r + ":" + colLetter(months.length) + r + ")", COLOR.totalBg, grand);
       r++;
       r++;
     });
@@ -452,13 +472,15 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
     r++;
 
     applyCell(ws.getCell("A" + r), "", COLOR.titleBg);
+    let balanceSum = 0;
     months.forEach((m, i) => {
       const incAvg = getTotalRollingAverage("income", year, m);
       const expAvg = getTotalRollingAverage("expense", year, m);
       const balance = Math.round((incAvg - expAvg) * 100) / 100;
       applyCell(ws.getCell(colLetter(i + 1) + r), balance, balance >= 0 ? "C6EFCE" : "FFC7CE", { align: "right" });
+      balanceSum += balance;
     });
-    applyFormulaCell(ws.getCell(colLetter(months.length + 1) + r), "SUM(B" + r + ":" + colLetter(months.length) + r + ")", COLOR.sumNBg);
+    applyFormulaCell(ws.getCell(colLetter(months.length + 1) + r), "SUM(B" + r + ":" + colLetter(months.length) + r + ")", COLOR.sumNBg, balanceSum);
     r++;
 
     ws.mergeCells("A" + balanceHeaderRow + ":A" + (balanceHeaderRow + 1));
