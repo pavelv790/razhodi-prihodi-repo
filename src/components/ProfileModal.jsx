@@ -10,22 +10,43 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
   const [editError, setEditError] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
+  // Докато тече записът на профил (създаване/преименуване), бутоните са заключени (одит 2026-10, 1А-13)
+  const [saving, setSaving] = useState(false);
+
+  const SAVE_FAILED = "Не е записано — проверете свободното място на устройството и опитайте пак.";
+
   const handleCreate = async () => {
+    if (saving) return;
     const trimmed = newName.trim();
     if (!trimmed) { setCreateError("Въведи име на профила."); return; }
+    setSaving(true);
     const result = await onCreate(trimmed);
-    if (!result) { setCreateError("Профил с това име вече съществува."); return; }
+    if (result.reason === "busy") return; // първото извикване още записва — то ще освободи бутона
+    setSaving(false);
+    if (!result.ok) {
+      if (result.reason === "exists") setCreateError("Профил с това име вече съществува.");
+      else if (result.reason === "save") setCreateError(`Профилът „${trimmed}“ не е създаден. ${SAVE_FAILED}`);
+      return;
+    }
     setNewName("");
     setShowCreate(false);
     setCreateError("");
-    handleSwitch(result.id);
+    handleSwitch(result.profile.id);
   };
 
   const handleRename = async (id) => {
+    if (saving) return;
     const trimmed = editName.trim();
     if (!trimmed) { setEditError("Въведи име."); return; }
-    const ok = await onRename(id, trimmed);
-    if (!ok) { setEditError("Профил с това име вече съществува."); return; }
+    setSaving(true);
+    const result = await onRename(id, trimmed);
+    if (result.reason === "busy") return;
+    setSaving(false);
+    if (!result.ok) {
+      if (result.reason === "exists") setEditError("Профил с това име вече съществува.");
+      else if (result.reason === "save") setEditError(`Името не е сменено. ${SAVE_FAILED}`);
+      return;
+    }
     setEditingId(null);
     setEditName("");
     setEditError("");
@@ -79,8 +100,8 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                     ⚠️ Преименуването няма да засегне съществуващите облачни копия. Старите файлове ще останат в Google Drive / Supabase под предишното име. Препоръчваме: направете ново качване след преименуването, за да се създадат копия с новото име, и изтрийте ръчно старите файлове от Google Drive/Supabase, за да не се трупат ненужни копия.
                   </p>
                   <div className="flex gap-2">
-                    <button onClick={() => handleRename(p.id)} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-blue-500 text-white hover:bg-blue-600 transition">
-                      <Check className="w-3 h-3" /> Запази
+                    <button onClick={() => handleRename(p.id)} disabled={saving} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-blue-500 text-white hover:bg-blue-600 transition disabled:opacity-50">
+                      <Check className="w-3 h-3" /> {saving ? "Запазване…" : "Запази"}
                     </button>
                     <button onClick={() => { setEditingId(null); setEditError(""); }} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition">
                       <X className="w-3 h-3" /> Откажи
@@ -136,8 +157,8 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
               />
               {createError && <p className="text-xs text-red-500">{createError}</p>}
               <div className="flex gap-2">
-                <button onClick={handleCreate} className="flex items-center gap-1 px-4 py-2 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition">
-                  <Check className="w-4 h-4" /> Създай
+                <button onClick={handleCreate} disabled={saving} className="flex items-center gap-1 px-4 py-2 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition disabled:opacity-50">
+                  <Check className="w-4 h-4" /> {saving ? "Създаване…" : "Създай"}
                 </button>
                 <button onClick={() => { setShowCreate(false); setNewName(""); setCreateError(""); }} className="flex items-center gap-1 px-4 py-2 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition">
                   <X className="w-4 h-4" /> Откажи

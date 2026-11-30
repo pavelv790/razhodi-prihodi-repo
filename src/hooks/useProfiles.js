@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { runTx, reportDBError } from "../utils/db";
 
 const STORE = "profiles";
@@ -57,20 +57,35 @@ export const useProfiles = () => {
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) || null;
 
+  // Създаване и преименуване не се застъпват: второ извикване, докато първото още записва (двойно
+  // натискане на „Създай“), се отхвърля с reason "busy" — иначе и двете минаваха проверката за име срещу
+  // стария списък и се създаваха два профила с едно име, а при същата милисекунда и с едно id —
+  // два елемента в списъка, един в базата (одит 2026-10, 1А-13).
+  const busyRef = useRef(false);
+
+  // Връща { ok: true, profile } или { ok: false, reason } — "empty" | "exists" | "busy" | "save".
+  // Профил, който не е записан в базата, не се добавя и не става активен: иначе след презареждане го няма,
+  // а транзакциите, добавени към него, остават без профил (одит 2026-10, 1А-13б).
   const createProfile = async (name) => {
     const trimmed = name.trim();
-    if (!trimmed) return false;
-    if (profiles.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) return false;
-    const newProfile = {
-      id: `profile_${Date.now()}`,
-      name: trimmed,
-      createdAt: new Date().toISOString(),
-    };
-    await saveOne(newProfile);
-    setProfiles((prev) => [...prev, newProfile]);
-    setActiveProfileId(newProfile.id);
-    localStorage.setItem(ACTIVE_PROFILE_KEY, newProfile.id);
-    return newProfile;
+    if (!trimmed) return { ok: false, reason: "empty" };
+    if (busyRef.current) return { ok: false, reason: "busy" };
+    if (profiles.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) return { ok: false, reason: "exists" };
+    busyRef.current = true;
+    try {
+      const newProfile = {
+        id: `profile_${Date.now()}`,
+        name: trimmed,
+        createdAt: new Date().toISOString(),
+      };
+      if (!(await saveOne(newProfile))) return { ok: false, reason: "save" };
+      setProfiles((prev) => [...prev, newProfile]);
+      setActiveProfileId(newProfile.id);
+      localStorage.setItem(ACTIVE_PROFILE_KEY, newProfile.id);
+      return { ok: true, profile: newProfile };
+    } finally {
+      busyRef.current = false;
+    }
   };
 
   const switchProfile = (id) => {
@@ -95,15 +110,23 @@ export const useProfiles = () => {
     }
   };
 
+  // Връща { ok: true } или { ok: false, reason } — както createProfile; при провален запис името не се сменя
   const renameProfile = async (id, newName) => {
     const trimmed = newName.trim();
-    if (!trimmed) return false;
-    if (profiles.some((p) => p.name.toLowerCase() === trimmed.toLowerCase() && p.id !== id)) return false;
+    if (!trimmed) return { ok: false, reason: "empty" };
+    if (busyRef.current) return { ok: false, reason: "busy" };
+    if (profiles.some((p) => p.name.toLowerCase() === trimmed.toLowerCase() && p.id !== id)) return { ok: false, reason: "exists" };
     const updated = profiles.map((p) => p.id === id ? { ...p, name: trimmed } : p);
     const profile = updated.find((p) => p.id === id);
-    await saveOne(profile);
-    setProfiles(updated);
-    return true;
+    if (!profile) return { ok: false, reason: "missing" };
+    busyRef.current = true;
+    try {
+      if (!(await saveOne(profile))) return { ok: false, reason: "save" };
+      setProfiles((prev) => prev.map((p) => (p.id === id ? { ...p, name: trimmed } : p)));
+      return { ok: true };
+    } finally {
+      busyRef.current = false;
+    }
   };
   const addOrUpdateProfile = async (profile) => {
     const ok = await saveOne(profile);
