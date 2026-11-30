@@ -219,6 +219,10 @@ const App = () => {
   const [pendingBackup, setPendingBackup] = useState(null);
   const [cloudBackupChoices, setCloudBackupChoices] = useState(null);
   const [showDeleteAll, setShowDeleteAll] = useState(false);
+  // „Изтрий всички данни“ чака записа (одит 2026-10, 7-09б): deleteAllSaving — записът тече;
+  // deleteAllFailed = { previous } — записът не мина, previous са транзакциите, които са останали в базата
+  const [deleteAllSaving, setDeleteAllSaving] = useState(false);
+  const [deleteAllFailed, setDeleteAllFailed] = useState(null);
   const [showMonthlyStats, setShowMonthlyStats] = useState(false);
   const [showCharts, setShowCharts] = useState(false);
   const [rollingMonths, setRollingMonths] = useState(12);
@@ -688,6 +692,37 @@ const App = () => {
         // без белег остава само пазачът при рязък спад
       }
     });
+  };
+
+  // „Да, изтрий всичко“ чака записа. Успех → белегът за облачните копия (с броя преди изтриването) и затваряне;
+  // провал → прозорецът остава с „Опитай пак“/„Затвори“ и без белег (нищо не е изтрито в базата), иначе
+  // екранът е празен, прозорецът се затваря като при успех, а след презареждане транзакциите се връщат
+  const handleDeleteAll = async () => {
+    if (deleteAllSaving) return;
+    // При „Опитай пак“ екранът вече е празен — старите са запазени от първия опит
+    const previous = deleteAllFailed ? deleteAllFailed.previous : transactions;
+    setDeleteAllSaving(true);
+    let saved = false;
+    try {
+      saved = await replaceAllTransactions([]);
+    } catch { /* replaceAllTransactions не отхвърля; ако все пак — като провал */ }
+    setDeleteAllSaving(false);
+    if (!saved) {
+      setDeleteAllFailed({ previous });
+      return;
+    }
+    markDeletedAll(activeProfileId, previous.length);
+    setDeleteAllFailed(null);
+    setShowDeleteAll(false);
+  };
+
+  // „Затвори“ след провал: екранът се връща към старите транзакции — те са още в базата (замяната е една
+  // транзакция и при провал не променя нищо)
+  const closeDeleteAll = () => {
+    if (deleteAllSaving) return;
+    if (deleteAllFailed) replaceAllTransactions(deleteAllFailed.previous);
+    setDeleteAllFailed(null);
+    setShowDeleteAll(false);
   };
 
   const clearDeletedAll = (service) => {
@@ -3717,15 +3752,24 @@ const App = () => {
               </h2>
             </div>
             <div className="px-5 py-5 space-y-3">
-              <div className="bg-red-50 rounded-xl p-4">
-                <p className="text-sm text-red-700 font-medium mb-1">⚠️ Внимание!</p>
-                <p className="text-sm text-red-600">
-                  Всички транзакции ({transactions.length}) ще бъдат изтрити. Категориите ще останат.
-                </p>
-                <p className="text-sm text-red-600 mt-2">
-                  Това действие не може да бъде отменено.
-                </p>
-              </div>
+              {deleteAllFailed ? (
+                <div className="bg-red-50 rounded-xl p-4">
+                  <p className="text-sm text-red-700 font-medium mb-1">⚠️ Транзакциите не са изтрити</p>
+                  <p className="text-sm text-red-600">
+                    Записът не успя — в базата са останали старите {deleteAllFailed.previous.length} транзакции. Най-честата причина е, че няма място на устройството. Освободете място и натиснете „Опитай пак“. „Затвори“ връща екрана към запазените транзакции.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-red-50 rounded-xl p-4">
+                  <p className="text-sm text-red-700 font-medium mb-1">⚠️ Внимание!</p>
+                  <p className="text-sm text-red-600">
+                    Всички транзакции ({transactions.length}) ще бъдат изтрити. Категориите ще останат.
+                  </p>
+                  <p className="text-sm text-red-600 mt-2">
+                    Това действие не може да бъде отменено.
+                  </p>
+                </div>
+              )}
               {(driveConnected || (supabaseConnected && supabaseEnabled)) && (
                 <div className="bg-orange-50 rounded-xl p-3 border border-orange-200">
                   <p className="text-sm text-orange-700">
@@ -3734,20 +3778,18 @@ const App = () => {
                 </div>
               )}
               <button
-                onClick={() => {
-                  markDeletedAll(activeProfileId, transactions.length);
-                  replaceAllTransactions([]);
-                  setShowDeleteAll(false);
-                }}
-                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-red-500 text-white hover:bg-red-600 transition"
+                onClick={handleDeleteAll}
+                disabled={deleteAllSaving}
+                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-red-500 text-white hover:bg-red-600 transition disabled:opacity-50"
               >
-                Да, изтрий всичко
+                {deleteAllSaving ? "Изтриване…" : deleteAllFailed ? "Опитай пак" : "Да, изтрий всичко"}
               </button>
               <button
-                onClick={() => setShowDeleteAll(false)}
-                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
+                onClick={closeDeleteAll}
+                disabled={deleteAllSaving}
+                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition disabled:opacity-50"
               >
-                Откажи
+                {deleteAllFailed ? "Затвори" : "Откажи"}
               </button>
             </div>
           </div>
