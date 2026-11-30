@@ -1,7 +1,7 @@
 import { validCurrency } from "../hooks/useCurrency";
 import { normalizeCheck } from "./monthlyCheck";
 
-const sanitizeFileName = (name) => (name || "").replace(/[\/\\:*?"<>|]/g, "-");
+import { profileFileSuffix } from "./fileName";
 
 // onlyProfile: копие само на активния профил от паметта, свалено при грешка в базата (одит 2026-10, 7-02)
 // 1.7 — добавено monthlyChecks (правилата на „Месечна проверка“ на всички профили)
@@ -37,7 +37,7 @@ export const exportBackup = (transactions, expenseCategories, incomeCategories, 
   const month = String(today.getMonth() + 1).padStart(2, "0");
   const year = today.getFullYear();
   a.href = url;
-  const profileSuffix = profileName ? `_${sanitizeFileName(profileName)}` : "";
+  const profileSuffix = profileFileSuffix(profileName);
   a.download = `Финанси_Backup${profileSuffix}_${day}.${month}.${year}.json`;
   // Както при Excel: връзката е в страницата по време на клика, файлът се освобождава след минута —
   // Safari на iPhone започва свалянето по-късно (одит 2026-10, 5-19б)

@@ -4,6 +4,7 @@ import { assignOrderedIds } from "../hooks/useTransactions";
 import { isValidDate } from "./formatters";
 import { getFirstMonth, formatFirstMonth } from "./historyNote";
 import { buildMonthSums, rollingAverage } from "./monthSums";
+import { profileFileSuffix } from "./fileName";
 
 const COLOR = {
   titleBg:  "FFFF00",
@@ -54,8 +55,6 @@ const colLetter = (i) => {
   }
   return s;
 };
-
-const sanitizeFileName = (name) => (name || "").replace(/[\/\\:*?"<>|]/g, "-");
 
 const saveWorkbook = async (workbook, filename) => {
   const buffer = await workbook.xlsx.writeBuffer();
@@ -250,7 +249,7 @@ export const exportToExcel = (
   const d = String(today.getDate()).padStart(2, "0");
   const m = String(today.getMonth() + 1).padStart(2, "0");
   const y = today.getFullYear();
-  const profileSuffix = profileName ? `_${sanitizeFileName(profileName)}` : "";
+  const profileSuffix = profileFileSuffix(profileName);
   await saveWorkbook(workbook, "Разходи-Приходи" + profileSuffix + "_" + d + "." + m + "." + y + ".xlsx");
 });
 
@@ -524,6 +523,6 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
   const d = String(today.getDate()).padStart(2, "0");
   const m = String(today.getMonth() + 1).padStart(2, "0");
   const y = today.getFullYear();
-  const profileSuffix = profileName ? `_${sanitizeFileName(profileName)}` : "";
+  const profileSuffix = profileFileSuffix(profileName);
   await saveWorkbook(workbook, "Месечна_Статистика" + profileSuffix + "_" + d + "." + m + "." + y + ".xlsx");
 });

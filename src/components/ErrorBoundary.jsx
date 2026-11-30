@@ -1,6 +1,7 @@
 import { Component } from "react";
 import { openDB } from "../utils/db";
 import { getFirstDayOfMonth, getLastDayOfMonth } from "../utils/formatters";
+import { profileFileSuffix } from "../utils/fileName";
 
 const readAll = async (db, store) =>
   new Promise((resolve, reject) => {
@@ -102,7 +103,7 @@ export default class ErrorBoundary extends Component {
       const now = new Date();
       const day = String(now.getDate()).padStart(2, "0");
       const month = String(now.getMonth() + 1).padStart(2, "0");
-      const suffix = profileName ? `_${profileName.replace(/[/\\:*?"<>|]/g, "-")}` : "";
+      const suffix = profileFileSuffix(profileName);
       a.href = url;
       a.download = `Финанси_Backup${suffix}_${day}.${month}.${now.getFullYear()}.json`;
       // Връзката е в страницата по време на клика, файлът се освобождава след минута (одит 2026-10, 5-19б)
