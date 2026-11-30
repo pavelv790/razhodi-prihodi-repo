@@ -38,7 +38,40 @@ const fillMonthRange = (sortedKeys) => {
   return result;
 };
 
-const buildChartData = (transactions, mode, rollingMonths, categories = []) => {
+// Режимите по категории: най-много толкова отделни линии, останалите се събират (одит 2026-10, 5-12)
+const MAX_CATEGORY_LINES = 10;
+// Над толкова точки (месеци × линии) линиите се рисуват без кръгчета
+const MAX_LINE_DOTS = 300;
+
+// Ключове „категория::тип“ → линии. До MAX_CATEGORY_LINES категории — по една линия за всяка; при повече —
+// най-големите по обща сума поотделно, а останалите в една линия за тип „Останалите N категории (разход)“.
+// Името на събраната линия няма „::“, затова не може да съвпадне с истинска категория (одит 2026-10, 5-12)
+const buildCategorySeries = (transactions, catKeys) => {
+  if (catKeys.length <= MAX_CATEGORY_LINES) {
+    return { series: catKeys.map((ck) => ({ key: ck, cats: [ck] })), restCount: 0 };
+  }
+  const totals = {};
+  transactions.forEach((t) => {
+    const ck = `${t.category}::${t.type}`;
+    totals[ck] = (totals[ck] || 0) + Number(t.amount);
+  });
+  const sorted = [...catKeys].sort((a, b) => (totals[b] || 0) - (totals[a] || 0) || a.localeCompare(b, "bg"));
+  const series = sorted.slice(0, MAX_CATEGORY_LINES).map((ck) => ({ key: ck, cats: [ck] }));
+  const rest = sorted.slice(MAX_CATEGORY_LINES);
+  let restCount = 0;
+  [["expense", "разход"], ["income", "приход"]].forEach(([type, label]) => {
+    const restOfType = rest.filter((ck) => ck.endsWith(`::${type}`));
+    // Една-единствена останала категория от този тип се показва със собственото си име
+    if (restOfType.length === 1) series.push({ key: restOfType[0], cats: restOfType });
+    if (restOfType.length > 1) {
+      series.push({ key: `Останалите ${restOfType.length} категории (${label})`, cats: restOfType });
+      restCount += restOfType.length;
+    }
+  });
+  return { series, restCount };
+};
+
+const buildChartData = (transactions, mode, rollingMonths, series = []) => {
   if (transactions.length === 0) return [];
 
   // Предварително групиране — един обход на всички транзакции
@@ -110,32 +143,36 @@ const buildChartData = (transactions, mode, rollingMonths, categories = []) => {
     });
   }
 
+  // Сума на една линия (една категория или събраните „Останалите…“) за месец
+  const getSeriesSum = (cats, month, year) =>
+    cats.reduce((total, ck) => {
+      const [cat, type] = ck.split("::");
+      return total + getSum(type, cat, month, year);
+    }, 0);
+
   if (mode === "rolling-categories") {
     return months.map((mk) => {
       const [m, y] = mk.split("/").map(Number);
       const point = { month: mk };
-      categories.forEach((ck) => {
-        const [cat, type] = ck.split("::");
+      series.forEach(({ key, cats }) => {
         let total = 0;
         for (let i = 0; i < rollingMonths; i++) {
           let mo = m - i, yr = y;
           while (mo <= 0) { mo += 12; yr--; }
-          total += getSum(type, cat, mo, yr);
+          total += getSeriesSum(cats, mo, yr);
         }
-        point[ck] = Math.round((total / rollingMonths) * 100) / 100;
+        point[key] = Math.round((total / rollingMonths) * 100) / 100;
       });
       return point;
     });
   }
 
   // categories mode
-  const cats = [...new Set(transactions.map((t) => `${t.category}::${t.type}`))];
   return months.map((mk) => {
     const [m, y] = mk.split("/").map(Number);
     const point = { month: mk };
-    cats.forEach((ck) => {
-      const [cat, type] = ck.split("::");
-      point[ck] = Math.round((getSum(type, cat, m, y)) * 100) / 100;
+    series.forEach(({ key, cats }) => {
+      point[key] = Math.round(getSeriesSum(cats, m, y) * 100) / 100;
     });
     return point;
   });
@@ -243,6 +280,8 @@ const ChartsModal = ({
   const data = isFiltered ? filteredTransactions : transactions;
   
   const [chartData, setChartData] = useState(null);
+  // Колко категории са събрани в линиите „Останалите…“ (0 — всички са с отделна линия)
+  const [hiddenCategoryCount, setHiddenCategoryCount] = useState(0);
 
   // „Изчисляване…“ се вдига само при реална смяна на режима: ефектът по-долу сваля индикатора при промяна
   // на viewMode/rollingSubMode, а натискане на вече активния бутон не сменя нищо и индикаторът оставаше
@@ -264,11 +303,16 @@ useEffect(() => {
     const effectiveMode = viewMode === "rolling" && rollingSubMode === "categories"
       ? "rolling-categories"
       : viewMode;
-    const cats = (activeFilters?.categories && activeFilters.categories.length > 0)
+    const dataCats = [...new Set(data.map((t) => `${t.category}::${t.type}`))];
+    const cats = effectiveMode === "rolling-categories" && activeFilters?.categories?.length > 0
       ? activeFilters.categories
-      : [...new Set(data.map((t) => `${t.category}::${t.type}`))];
-    const result = buildChartData(data, effectiveMode, rollingMonths, cats);
+      : dataCats;
+    const { series, restCount } = (effectiveMode === "categories" || effectiveMode === "rolling-categories")
+      ? buildCategorySeries(data, cats)
+      : { series: [], restCount: 0 };
+    const result = buildChartData(data, effectiveMode, rollingMonths, series);
     setChartData(result);
+    setHiddenCategoryCount(restCount);
     setIsCalculating(false);
   }, 50);
   return () => clearTimeout(timer);
@@ -568,7 +612,7 @@ useEffect(() => {
                       name={displayName}
                       stroke={color}
                       strokeWidth={2}
-                      dot={{ r: 3 }}
+                      dot={chartData.length * lineKeys.length > MAX_LINE_DOTS ? false : { r: 3 }}
                       activeDot={{ r: 5 }}
                     />
                   );
@@ -579,6 +623,12 @@ useEffect(() => {
           )}
           {!isCalculating && viewMode !== "pie" && chartData && chartData.length > 0 && (
             <div className="mt-2">
+              {hiddenCategoryCount > 0 && (viewMode === "categories" || (viewMode === "rolling" && rollingSubMode === "categories")) && (
+                <p className="text-xs text-gray-500 mb-2 px-2">
+                  Показани са {MAX_CATEGORY_LINES}-те най-големи категории (по сума за периода); останалите {hiddenCategoryCount} са
+                  събрани в линия „Останалите…“. За точно определени категории ги изберете във „Филтриране“.
+                </p>
+              )}
               <p className="text-xs text-gray-400 mb-1 px-2">💡 Категории — скролвай за да видиш всички</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 px-2 py-2 max-h-32 overflow-y-auto">
                 {lineKeys.map((key, i) => {
