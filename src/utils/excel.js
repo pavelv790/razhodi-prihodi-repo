@@ -511,6 +511,15 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
     ws.getColumn(months.length + 2).width = 14;
   });
 
+  // Без нито един лист (напр. през януари, когато данните са само от текущата година) работната книга е
+  // повредена за Excel — не се сваля, а потребителят получава обяснение (одит 2026-10, 5-22)
+  if (workbook.worksheets.length === 0) {
+    throw Object.assign(
+      new Error("Няма завършени месеци за експорт — статистиката се смята само за вече завършени месеци (текущият не се включва)."),
+      { noCompletedMonths: true },
+    );
+  }
+
   const today = new Date();
   const d = String(today.getDate()).padStart(2, "0");
   const m = String(today.getMonth() + 1).padStart(2, "0");

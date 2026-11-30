@@ -88,7 +88,8 @@ const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFi
       await exportMonthlyStatsToExcel(data, rollingMonths, profileName);
       setShowExportWarning(false);
     } catch (err) {
-      setExportError("❌ Грешка при създаване на Excel файла: " + (err?.message || err));
+      // „Няма завършени месеци“ не е повреда — съобщението е без „Грешка при създаване…“ (одит 2026-10, 5-22)
+      setExportError(err?.noCompletedMonths ? "ℹ️ " + err.message : "❌ Грешка при създаване на Excel файла: " + (err?.message || err));
     }
     setExportLoading(false);
   };
