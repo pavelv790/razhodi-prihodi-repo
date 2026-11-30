@@ -350,24 +350,6 @@ export const importFromExcel = (file) => {
   });
 };
 
-export const findDuplicates = (existing, incoming) => {
-  const duplicates = [];
-  const unique = [];
-  incoming.forEach((newT) => {
-    const isDuplicate = existing.some(
-      (existT) =>
-        existT.type === newT.type &&
-        existT.category === newT.category &&
-        existT.date === newT.date &&
-        existT.description === newT.description &&
-        Number(existT.amount) === Number(newT.amount)
-    );
-    if (isDuplicate) duplicates.push(newT);
-    else unique.push(newT);
-  });
-  return { duplicates, unique };
-};
-
 export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, profileName = "") => runAsync(async () => {
   const monthNames = [
     "Януари","Февруари","Март","Април","Май","Юни",

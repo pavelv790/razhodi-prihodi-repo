@@ -3,7 +3,7 @@ import { X, Upload, ChevronDown, Search, Calendar } from "lucide-react";
 import { importBackup, validateAndMigrateBackup } from "../utils/backup";
 import { parseDate } from "../utils/formatters";
 import { copyWithNewIds } from "../hooks/useTransactions";
-import { sameCategory } from "../utils/categoryMatch";
+import { splitDuplicates } from "../utils/duplicates";
 import DateInput from "./DateInput";
 import { getFirstDayOfMonth, getLastDayOfMonth } from "../utils/formatters";
 
@@ -229,21 +229,10 @@ const MergeProfileModal = ({ onClose, onMerge, activeProfile, existingTransactio
 
   const filteredCount = step === 2 ? getFilteredTransactions().length : 0;
 
-  const isDuplicate = (t) => {
-    return existingTransactions.some(
-      (e) =>
-        e.date === t.date &&
-        sameCategory(e.category, t.category) &&
-        e.type === t.type &&
-        Math.abs(Number(e.amount) - Number(t.amount)) < 0.01
-    );
-  };
-
   const handleMerge = () => {
     const txs = getFilteredTransactions();
     if (txs.length === 0) { setError("Няма транзакции за избрания период и категории."); return; }
-    const dupes = txs.filter((t) => isDuplicate(t));
-    const unique = txs.filter((t) => !isDuplicate(t));
+    const { duplicates: dupes, unique } = splitDuplicates(existingTransactions, txs);
     if (dupes.length > 0) {
       setDuplicates(dupes);
       setUniqueTransactions(unique);

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { X, Copy, ChevronDown, Search, Calendar } from "lucide-react";
 import { openDB } from "../utils/db";
 import { copyWithNewIds } from "../hooks/useTransactions";
-import { sameCategory } from "../utils/categoryMatch";
+import { splitDuplicates } from "../utils/duplicates";
 import { parseDate, getFirstDayOfMonth, getLastDayOfMonth } from "../utils/formatters";
 import DateInput from "./DateInput";
 
@@ -215,16 +215,7 @@ const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, o
   const handleCopy = () => {
     if (filtered.length === 0) return;
 
-    const dupes = filtered.filter((bt) =>
-      activeTransactions.some(
-        (e) =>
-          e.date === bt.date &&
-          sameCategory(e.category, bt.category) &&
-          e.type === bt.type &&
-          Math.abs(Number(e.amount) - Number(bt.amount)) < 0.01
-      )
-    );
-    const uniq = filtered.filter((bt) => !dupes.some((d) => d.id === bt.id));
+    const { duplicates: dupes, unique: uniq } = splitDuplicates(activeTransactions, filtered);
 
     if (dupes.length > 0) {
       setDuplicates(dupes);

@@ -40,3 +40,6 @@ export const applyCategorySpelling = (transactions, resolvers) =>
 // Една и съща категория без значение на главни/малки букви (проверка за дубликати)
 export const sameCategory = (a, b) =>
   typeof a === "string" && typeof b === "string" ? keyOf(a) === keyOf(b) : a === b;
+
+// Ключ за сравнение/групиране по категория — същото равенство като sameCategory (за бързо търсене в Map)
+export const categoryKey = (c) => (typeof c === "string" ? keyOf(c) : `#${String(c)}`);
