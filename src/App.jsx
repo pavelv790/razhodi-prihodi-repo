@@ -3533,8 +3533,9 @@ const App = () => {
           onDelete={handleDeleteProfile}
           onRename={renameProfile}
           onClose={() => setShowProfileModal(false)}
-          onOpenMerge={() => setShowMergeModal(true)}
-          onOpenCopy={() => setShowCopyModal(true)}
+          // Без активен профил няма къде да се внесат транзакции (одит 2026-10, 7-05)
+          onOpenMerge={() => { if (activeProfile) setShowMergeModal(true); }}
+          onOpenCopy={() => { if (activeProfile) setShowCopyModal(true); }}
           canClose={profiles.length > 0}
         />
       )}

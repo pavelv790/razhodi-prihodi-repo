@@ -149,12 +149,21 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
               <button onClick={() => setShowCreate(true)} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-green-50 text-green-600 hover:bg-green-100 transition">
                 <Plus className="w-4 h-4" /> Създай нов профил
               </button>
-              <button onClick={() => { onClose(); onOpenMerge(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-50 text-blue-600 hover:bg-blue-100 transition">
-                <Download className="w-4 h-4" /> Импортирай данни от резервно копие от друг профил
-              </button>
-              <button onClick={() => { onClose(); onOpenCopy(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-purple-50 text-purple-600 hover:bg-purple-100 transition">
-                <Copy className="w-4 h-4" /> Копирай транзакции от друг профил
-              </button>
+              {/* Без профил няма къде да се внесат данни — импорт и копиране са след първия профил (одит 2026-10, 7-05, 6-15) */}
+              {profiles.length === 0 ? (
+                <p className="text-xs text-gray-500 text-center px-2">
+                  След като създадете профил, можете да импортирате данни от резервно копие или да копирате транзакции от друг профил.
+                </p>
+              ) : (
+                <>
+                  <button onClick={() => { onClose(); onOpenMerge(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-50 text-blue-600 hover:bg-blue-100 transition">
+                    <Download className="w-4 h-4" /> Импортирай данни от резервно копие от друг профил
+                  </button>
+                  <button onClick={() => { onClose(); onOpenCopy(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-purple-50 text-purple-600 hover:bg-purple-100 transition">
+                    <Copy className="w-4 h-4" /> Копирай транзакции от друг профил
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
