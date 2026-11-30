@@ -473,6 +473,9 @@ const App = () => {
   const restoreUploadAskRef = useRef(null);
   // Профилите с некачени промени отпреди възстановяването, по услуга — влизат в този въпрос (3-08б)
   const restoreUnsyncedRef = useRef({ drive: [], supabase: [] });
+  // Профилите, чиито данни възстановяването е сменило („Замести“, „Обедини“, нови) — и те влизат в
+  // този въпрос, иначе файлът на неактивен възстановен профил в облака остава стар (3-08в)
+  const restoreChangedRef = useRef([]);
   // „Не качвай“ след възстановяване: авто-качването към услугата спира до следващо отваряне
   // или успешно ръчно качване (2А-09)
   const autoUploadStoppedRef = useRef({ drive: false, supabase: false });
@@ -1476,6 +1479,7 @@ const App = () => {
       supabaseConnected && supabaseEnabled && supabaseAutoSync === "onChange" && "supabase",
     ].filter(Boolean);
     restoreUploadAskRef.current = changed && askServices.length > 0 ? askServices : null;
+    restoreChangedRef.current = summary.filter((r) => r.id && (r.choice === "backup" || r.choice === "merge")).map((r) => r.id);
     resetRestoreState();
     setRestoreDoneType(summary.length > 0 ? summary : [{ name: "", choice: "backup" }]);
     setShowRestoreDone(true);
@@ -1834,16 +1838,20 @@ const App = () => {
     restoreUploadAskRef.current = null;
     const unsyncedBefore = restoreUnsyncedRef.current;
     restoreUnsyncedRef.current = { drive: [], supabase: [] };
+    const restoredIds = restoreChangedRef.current;
+    restoreChangedRef.current = [];
     if (!services || !activeProfile?.name) return;
     const backup = await backupForManualUpload(services[0]);
     if (!backup) return;
     const profileName = activeProfile.name;
-    // Отвореният профил и профилите с некачени промени отпреди възстановяването (3-08б)
+    // Отвореният профил, другите профили, сменени от възстановяването (3-08в), и профилите с некачени
+    // промени отпреди възстановяването (3-08б)
     const targets = Object.fromEntries(services.map((s) => [s, [
       activeProfile,
-      ...profiles.filter((p) => p.id !== activeProfileId && unsyncedBefore[s].includes(p.id)),
+      ...profiles.filter((p) => p.id !== activeProfileId && (restoredIds.includes(p.id) || unsyncedBefore[s].includes(p.id))),
     ]]));
-    const others = [...new Set(services.flatMap((s) => targets[s].slice(1).map((p) => `„${p.name}“`)))];
+    const others = [...new Set(services.flatMap((s) => targets[s].slice(1).map((p) =>
+      `„${p.name}“ (${restoredIds.includes(p.id) ? "възстановен сега" : "некачени промени отпреди възстановяването"})`)))];
     const where = services.map((s) => UPLOAD_SERVICE_LABELS[s]).join(" и в ");
     const warnings = services.map((s) => {
       const deleted = findDeletedAll(s, backup);
@@ -1855,7 +1863,7 @@ const App = () => {
       title: "Да кача ли възстановените данни?",
       message:
         `Автоматичното качване е включено. „Качи“ качва данните от това устройство в ${where} като днешно копие на профил „${profileName}“` +
-        (others.length > 0 ? `, както и на ${others.join(", ")} (там има некачени промени отпреди възстановяването),` : "") +
+        (others.length > 0 ? `, както и на ${others.join(", ")},` : "") +
         ` и заменя днешното копие там; по-старите копия се пазят.` +
         [...new Set(warnings)].join("") +
         " „Не качвай“ оставя облака непроменен и спира автоматичното качване до следващото отваряне на приложението.",
@@ -1865,8 +1873,12 @@ const App = () => {
       onConfirm: async () => {
         for (const s of services) {
           for (const p of targets[s]) {
-            if (s === "drive") await uploadToDrive(backup, p.name, p.id);
-            else await uploadToSupabase(backup, p.name, p.id);
+            const ok = s === "drive"
+              ? await uploadToDrive(backup, p.name, p.id)
+              : await uploadToSupabase(backup, p.name, p.id);
+            // Белезите са махнати преди въпроса — при провал (без интернет, изтекла връзка) профилът се
+            // отбелязва пак и се качва сам, когато стане възможно (3-08в)
+            if (!ok) markUnsynced(s, p.id);
           }
         }
       },
