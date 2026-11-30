@@ -9,7 +9,9 @@
 > Този файл замества и включва цялото съдържание на по-стария
 > `Техническо_описание_20260719.docx`.
 
-Последна актуализация: 2026-11-29 (функцията „Месечна проверка“ — §6.8)
+Последна актуализация: 2026-11-30 — одит 2026-10 до етап В2-5 включително (§16) и функцията
+„Месечна проверка“ (§6.8). Одитът още не е завършен: остават В2 (5-12, 5-20, 5-21, 5-22, 5-24),
+В3, В4 и част от документите (виж §16, „Одит 2026-10“).
 
 ---
 
@@ -133,18 +135,31 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 Ключови правила:
 
 - **Всеки hook, обвързан с профил, приема `activeProfileId` като аргумент.** При
-  смяна на `profileId` hook-ът презарежда своите данни и нулира `isLoaded`.
-- **Записът е auto-save с debounce.** Промяна в state → `setTimeout` (обикновено
-  300 ms) → запис в съответния IndexedDB store. `useTransactions` пази „pending
-  save“ и го изхвърля синхронно при unmount/смяна на профил, за да не се губят
-  данни.
-- **Мулти-профилен запис.** Store-овете `transactions` и `recurring` държат
-  записи от всички профили в един store. При запис hook-ът чете всичко, филтрира
-  чуждите профили, `clear()` + `put()` наново. Затова е опасно приложението да е
-  отворено в два таба (виж §12).
-- `App.jsx` изчаква всички `isLoaded` флагове (`profilesLoaded`,
-  `transactionsLoaded`, `categoriesLoaded`, `filtersLoaded`, `currencyLoaded`),
-  преди да пусне auto-sync ефектите.
+  смяна на профила hook-ът зарежда данните наново и `isLoaded` е `false`, докато не
+  са заредени **за същия профил** (`loadedForProfileRef` или профилът, пазен заедно
+  със списъка). Провалено четене не е „няма данни“: `isLoaded` остава `false`, нищо
+  не се записва и не се качва в облака, а горе излиза червената лента (одит 2026-10,
+  1А-01, 1А-11, 1Б-01).
+- **Всяка операция с базата минава през `runTx`** (`utils/db.js`, §5.1): една
+  IndexedDB транзакция, която или минава цялата, или се отменя и отхвърля промиса.
+- **Как се записва:**
+  - транзакции — auto-save 300 ms след промяна (`replaceByProfile`: четене и запис в
+    една транзакция, само записите на профила); при скриване на таба, `pagehide` и
+    смяна на профил — веднага, а при скриване/затваряне и снимка в localStorage
+    (`pending_transactions_flush`), която се записва при следващото зареждане (§6.2);
+  - категории, валута и бюджети — веднага при промяна на state, само ако са заредени
+    за същия профил;
+  - повтарящи се, запазени филтри и правилата на „Месечна проверка“ — всеки запис
+    поотделно, а списъкът в state се сменя само при успешен запис;
+  - при възстановяване и при преименуване/изтриване на категория — директни записи,
+    които връщат `true`/`false`, за да може провалът да се каже на потребителя.
+- **Мулти-профилни store-ове** (`transactions`, `recurring`, `saved_filters`,
+  `monthly_checks`) държат записите на всички профили; заменят се само записите на
+  един профил (`replaceByProfile`). Две отворени копия на приложението пак могат да си
+  презапишат промените — затова предупреждението за втори раздел (§12).
+- `App.jsx` изчаква всички `isLoaded` флагове (`profilesLoaded`, `transactionsLoaded`,
+  `categoriesLoaded`, `filtersLoaded`, `currencyLoaded`, `budgetsLoaded`,
+  `recurringLoaded`, `monthlyChecksLoaded`), преди да пусне auto-sync ефектите.
 
 ---
 
@@ -153,12 +168,24 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 ### 5.1 IndexedDB — `utils/db.js`
 
 - Име: `finance_db`, версия: **10** (10 — добавен store `monthly_checks`; старите store-ове не се пипат).
-- `openDB()` е синглтон (`dbPromise`), с retry при грешка (нулира промиса).
+- `openDB()` е синглтон (`dbPromise`). Промисът се нулира при грешка при отваряне, а
+  връзката се „забравя“ и когато браузърът я затвори (`db.onclose`, напр. iOS Safari
+  след връщане от фон) или по-нова версия в друг раздел поиска да я освободим
+  (`onversionchange`) — следващото `openDB()` отваря нова (одит 2026-10, 1А-06).
+- `runTx(storeName, mode, fn)` — изпълнява `fn(store, tx)` в една транзакция и чака
+  `oncomplete`; връща резултата (ако `fn` върне `IDBRequest` — неговия `result`).
+  Грешка, `abort` или изключение във `fn` отменят транзакцията и отхвърлят промиса.
+  Ако кешираната връзка е затворена (`InvalidStateError`), отваря нова и опитва още
+  веднъж. Съобщението към потребителя (`reportDBError`) е работа на извикващия.
+- `replaceByProfile(storeName, profileId, records)` — заменя записите на един профил
+  (празен списък — само ги изтрива) с четене и запис в **една** транзакция, без да пипа
+  другите профили (одит 2026-10, 1А-10).
 - `onupgradeneeded` създава всички store-ове, ако липсват (без миграции на данни).
 - `req.onblocked` → `alert`, че приложението е отворено в друг таб със стара
   версия.
 - Провалени записи се сигнализират през `reportDBError()` → callback, регистриран
-  с `onDBWriteError()` (в `App.jsx` вдига червена лента).
+  с `onDBWriteError()` (в `App.jsx` вдига червена лента). При `QuotaExceededError`
+  callback-ът получава `{ quota: true }` и лентата казва „Няма място на устройството“.
 
 | Store | `keyPath` | Съдържание на записа |
 |---|---|---|
@@ -190,6 +217,13 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 | `drive_daily_backup_last` | `YYYY-MM-DD` | Ден на последното „daily“ качване в Drive |
 | `supabase_daily_backup_last` | `YYYY-MM-DD` | Ден на последното „daily“ качване в Облака |
 | `cross_service_switch_expected_until` | timestamp (ms) | До кога умишлено превключване Drive↔Облак да не показва „разкачени сте“ |
+| `pending_transactions_flush` | JSON `{ profileId, ts, transactions }` | Последните незаписани транзакции при скриване/затваряне на таба; записват се при следващото зареждане на профила и се трият след успешен запис (§6.2) |
+| `google_drive_token` | JSON `{ token, expiresAt }` | Ключът за Google Drive (`provider_token`), пазен отделно от Supabase сесията; важи ~55 мин (§7.7) |
+| `google_oauth_pending` | timestamp (ms) | „Този раздел тръгна към Google“ — само тогава грешка в адреса след връщането се чете като отказ (до 15 мин, §7.7) |
+| `drive_last_upload_counts` / `supabase_last_upload_counts` | JSON `{ [profileId]: брой }` | Брой транзакции по профил при последното успешно качване — за пазача при рязко намаляване (§9.2) |
+| `drive_deleted_all_profiles` / `supabase_deleted_all_profiles` | JSON `{ [profileId]: брой }` | Профили след „Изтрий всички данни“ с броя транзакции преди изтриването; докато са по-малко, качването пита (§9.2) |
+| `drive_unsynced_change_at` / `supabase_unsynced_change_at` | JSON `{ [profileId]: timestamp }` | Некачени промени по профил при „При всяка промяна“ — качват се при връщане на интернета, свързване или отваряне (§9.2) |
+| `drive_existing_copy_answered` / `supabase_existing_copy_answered` | ISO дата | Отговорено е „Възстанови“ на въпроса за съществуващо копие при първо качване от устройството (§9.3) |
 | `monthly_check_shown_day` | JSON `{ [profileId]: "ДД/ММ/ГГГГ" }` | „Месечна проверка“: денят, в който автоматичният прозорец е показан за профила — най-много веднъж на ден (§6.8) |
 | `monthly_check_ok_month` | JSON `{ [profileId]: "ГГГГ-ММ" }` | „Месечна проверка“: проверяваният месец, за който е показано зеленото „всичко е въведено ✓“ — веднъж за месеца (§6.8) |
 
@@ -230,9 +264,15 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 `check_restored_<Date.now()>_<n>`, а при старо копие без профили правилата отиват в профила
 „По подразбиране“.
 
-`importBackup()` валидира наличието на `transactions`, `expenseCategories`,
-`incomeCategories`. Стари копия без `profiles` се мигрират към един профил
-„По подразбиране“ с `id = "profile_default_legacy"`.
+`importBackup()` само чете JSON-а. Проверката е във `validateAndMigrateBackup()`
+(`utils/backup.js`) — обща за файл, Google Drive и Облака (одит 2026-10, 2А-06, 2А-20,
+3-15): задължителни са масивите `transactions`, `expenseCategories`,
+`incomeCategories`; незадължителните списъци (`savedFilters`, `recurringItems`,
+`monthlyChecks`) остават липсващи, ако ги няма (тогава възстановяването не ги пипа);
+профил без име получава „Без име“; непълен `profileCategories` се допълва от общите
+категории; валутите минават през `validCurrency`. Стари копия без `profiles` се
+мигрират към един профил „По подразбиране“ с `id = "profile_default_legacy"`; празно
+копие (без профили и без данни) се отхвърля със съобщение.
 
 ---
 
@@ -253,28 +293,43 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   `addOrUpdateProfile(profile)` — upsert, ползва се при възстановяване.
 - `activeProfileId` се персистира в `localStorage["active_profile_id"]`.
 - Ако няма профили, `App.jsx` отваря `ProfileModal` без бутон за затваряне.
+- `handleDeleteProfile` (в `App.jsx`) трие транзакциите, повтарящите се, правилата на
+  „Месечна проверка“ (и записите на профила в двата им ключа в localStorage),
+  категориите, филтрите, валутата и бюджетите; грешка в някое от тях спира
+  изтриването на самия профил.
 
 ### 6.2 `useTransactions(profileId)`
 
 - Модел: `{ id, profileId, type: "expense"|"income", category, amount, date: "DD/MM/YYYY", description }`.
   `amount` винаги е в **EUR** (конверсията става във формата преди добавяне).
-- `id = "<Date.now()>-<random base36>"`.
-- Сортиране `sortByDate`: по дата низходящо; при равна дата по-новото `id` е
-  по-горе.
-- Записът е `saveAllToDB_forProfile`: чете всички транзакции, запазва чуждите
-  профили, `clear()` + `put()` наново. Debounce 300 ms; `pendingSaveRef` се
-  flush-ва при смяна на профил/unmount.
-- `skipAutoSave` флаг — ползва се от `replaceAllTransactions`, за да не се задейства
-  двоен запис.
+- `id = "<Date.now()>-<random base36>"`. Поредица от копирани/възстановени/внесени
+  транзакции получава id-та с пореден номер (`assignOrderedIds`, `copyWithNewIds`),
+  за да се пази редът им в рамките на деня (одит 2026-10, 2А-16).
+- Сортиране `sortByDate`: по дата низходящо; при равна дата по-голямото `id` е
+  по-горе; невалидна дата — в края.
+- **Зареждане:** `loadSeqRef` пренебрегва закъсняло зареждане на стар профил;
+  `loadedForProfileRef` казва за кой профил са данните в паметта — без него при смяна
+  на профил данните на стария се записваха под новия (1А-01). Транзакция, добавена,
+  докато зареждането тече, не се губи (1А-03). Масивът, току-що прочетен от базата
+  (`savedSnapshotRef`), не се записва обратно (1Б-04).
+- **Запис:** 300 ms след промяна → `replaceByProfile` (само записите на профила).
+  При смяна на профил/unmount чакащият запис тръгва веднага (асинхронно). При
+  `visibilitychange` → `hidden` и `pagehide` таймерът се спира, записът тръгва веднага
+  и последните данни се пазят и в `localStorage["pending_transactions_flush"]`
+  (localStorage се записва синхронно, а IndexedDB транзакцията може да бъде прекъсната
+  при затваряне). При следващото зареждане на профила снимката заменя прочетеното и се
+  записва; трие се след успешен запис (1А-08).
 - API: `addTransaction`, `editTransaction`, `deleteTransaction`,
-  `deleteTransactionsByCategory(name, type)`,
-  `reassignTransactionsCategory(name, type)` (маркира като „Без категория“),
-  `replaceAllTransactions(list, overrideProfileId?)`, `addTransactions(list)`,
-  `deleteAllTransactionsByProfile(id)`, `getFilteredTransactions(filters)`,
-  `getSummary(list)` → `{ income, expense, balance }`.
-- Филтърът в `getFilteredTransactions`: диапазон дати (`parseDate`), категории
-  като ключове `"<name>::<type>"`, търсене по описание (частично,
-  case-insensitive).
+  `deleteTransactionsByCategory(name, type)` и
+  `renameTransactionsCategory(oldName, newName, type)` (записват директно и връщат
+  `true`/`false`; ползват се при изтриване/преименуване на категория),
+  `replaceAllTransactions(list, overrideProfileId?)` (директен запис, `true`/`false`),
+  `addTransactions(list)`, `deleteAllTransactionsByProfile(id)` (при грешка отхвърля),
+  `getFilteredTransactions(filters)`, `getSummary(list)` → `{ income, expense, balance }`.
+- Филтърът в `getFilteredTransactions`: диапазон дати (`parseDate`; транзакция с
+  невалидна дата отпада при зададен период), категории като ключове
+  `"<name>::<type>"`, търсене по описание (частично, case-insensitive). Само „От дата“
+  няма горна граница — влизат и бъдещи дати.
 
 ### 6.3 `useCategories(profileId)`
 
@@ -284,18 +339,24 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   `DEFAULT_INCOME_CATEGORIES` от [`src/constants/categories.js`](src/constants/categories.js).
 - `sortCategories` — азбучно по български (`localeCompare("bg")`).
 - `loadedForProfileRef` пази срещу запис със стари данни при бърза смяна на
-  профил.
+  профил. Запис без `categories` (повреден) се чете като липсващ — категориите по
+  подразбиране.
 - API: `addCategory`, `editCategory`, `deleteCategory`,
-  `addCategoriesFromImport(type, list)` (обединяване + dedupe),
+  `addCategoriesFromImport(type, list)` (обединяване без повторения по главни/малки
+  букви, съществуващото изписване се пази — 1А-16),
   `setExpenseCategoriesFromBackup`, `setIncomeCategoriesFromBackup`.
 - Експортирани модулни функции: `saveToDB(profileId, expense, income)` (алиас
   `saveCategoriesDirectly` в `App.jsx`), `deleteProfileCategories(profileId)`.
 
 ### 6.4 `useBudgets(profileId)`
 
-- Модел: `{ totalLimit: string, categoryLimits: { [cat]: string }, fromDate, toDate }`.
+- Модел: `{ totalLimit: string, categoryLimits: { [cat]: string }, fromDate, toDate, autoMonth? }`.
   По подразбиране период = текущият месец (`getFirstDayOfMonth` / `getLastDayOfMonth`).
-- API: `updateBudgets(obj)`, `restoreBudgets(obj)`. Store `budgets`, ключ `id = profileId`.
+  Периодът **не** се превърта сам, освен при `autoMonth: true` („Винаги текущ месец“):
+  тогава се сверява с календарния месец при зареждане, при промяна и при връщане в
+  раздела (одит 2026-10, 4-14). Картата „Разходи“ показва периода на лимитите.
+- API: `updateBudgets(obj)`, `restoreBudgets(obj)` (директен запис, `true`/`false`).
+  Store `budgets`, ключ `id = profileId`.
 - Изчисления/предупреждения за надскочен лимит са в
   [`SummaryCards.jsx`](src/components/SummaryCards.jsx).
 
@@ -304,16 +365,20 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 - Модел: `{ currency: string, rate: number }`. По подразбиране `EUR` / `1`.
 - `convert(amount)`: ако `currency === "EUR"` → връща сумата; иначе `amount / rate`
   (закръглено до 2 знака). Тоест `rate` е „колко единици чужда валута за 1 EUR“.
-- API: `updateCurrency(cur, rate)`, `resetToEur()`, `restoreCurrency(cur, rate)`.
+- API: `updateCurrency(cur, rate)`, `resetToEur()`, `restoreCurrency(cur, rate)`
+  (директен запис, `true`/`false`). `validCurrency(currency, rate)` (експортирана) —
+  неизвестна валута или невалиден курс → EUR/1; ползва се и при проверката на копие.
 - Store `currency`, ключ `id = profileId`.
 
 ### 6.6 `useSavedFilters(profileId)`
 
 - Store `saved_filters`, всеки запис има `profileId`. `id = "<Date.now()>"`.
 - API: `saveFilter(name, filter)`, `deleteFilter(id)`,
-  `restoreFilters(list, targetProfileId?)` (запазва чуждите профили),
-  `setSavedFilters` (директен сетер, ползва се при merge възстановяване).
-- Експортирано: `deleteProfileSavedFilters(profileId)`.
+  `restoreFilters(list, targetProfileId?)` (запазва чуждите профили; `true`/`false`),
+  `renameCategoryKey(oldKey, newKey)` и `removeCategoryKey(key)` (при преименуване/
+  изтриване на категория — в една транзакция; филтър, в който не остава нищо, се
+  изтрива), `setSavedFilters` (директен сетер, ползва се при merge възстановяване).
+- Експортирано: `deleteProfileSavedFilters(profileId)`, `isEmptyFilter(f)`.
 
 ### 6.7 `useRecurring(profileId)`
 
@@ -334,23 +399,31 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
     "lastAdded": "DD/MM/YYYY"|null
   }
   ```
-- **Алгоритъм за чакащи (`getPendingDates(item, today)`)**:
-  1. Начало = `lastAdded` (следваща дата след него) или `startDate`.
-  2. `getNextDate` спрямо `period`:
-     - `weekly`: +7 дни; `daily`: +1 ден; `yearly`: +1 година;
-     - `monthly`: следващ месец, ден = `min(оригинален ден от startDate, брой дни в месеца)`
-       (коректно за 29–31 число);
-     - `custom`: `+ (customDays || 1)` дни.
-  3. Итерира, докато `current <= today` (предпазен лимит 366 итерации), събира
-     всички дати `>= startDate` и `<= endDate` (ако има).
+- **Алгоритъм за чакащи (`getPendingDates(item, today)`)** (одит 2026-10, 4-10, 4-11):
+  1. Графикът винаги се смята **от началната дата** със същата стъпка
+     (`getScheduleDate(item, start, index)`), не от предишната дата — затова денят се
+     пази: 31-во → последният ден на късите месеци, 29.02 → 28.02 в невисокосна година и
+     пак 29.02 във високосна.
+  2. Стъпки: `daily` +1 ден, `weekly` +7, `monthly` +1 месец, `yearly` +1 година,
+     `custom` + `getCustomDays(item)` дни (цяло число ≥ 1; старите дробни се режат).
+  3. Предлагат се датите след `lastAdded`, не след днес и не след `endDate`. Смяна на
+     началната дата мести графика, но вече добавените периоди (≤ `lastAdded`) не се
+     предлагат пак. Повредена `endDate`/`lastAdded` → нищо (иначе би се добавяло без
+     край). Най-много 366 дати наведнъж (`MAX_PENDING`), общ предпазител 5000 стъпки.
 - `getPendingTransactions()` (в hook-а) обхожда всички записи и връща плосък
-  списък от `{ recurringId, date, type, category, amount, variableAmount, description }`.
-- API: `addRecurring`, `editRecurring`, `deleteRecurring`, `markAsAdded(id, date)`,
+  списък от `{ recurringId, profileId, date, type, category, amount, variableAmount, description }`.
+- API: `addRecurring`, `editRecurring`, `deleteRecurring` (`true`/`false`, списъкът се
+  сменя само при успешен запис), `renameCategory(type, oldName, newName)`,
+  `markAsAdded(datesById)` (всички в една транзакция; чете записите от базата и
+  маркира записа на профила, за който е бил чакащият — 1А-02, 7-04),
   `deleteAllByProfile(id)`, `restoreRecurring(items, targetProfileId?)`.
-- В `App.jsx` ефект следи за чакащи и отваря `PendingRecurringModal` (освен ако не
-  е отворен друг блокиращ модал — възстановяване, конфликти и т.н.).
-  `handleConfirmPending(toAdd)` добавя избраните транзакции и вика `markAsAdded` за
-  **всеки** `recurringId` (дори при пропускане), за да не се трупат отново.
+- В `App.jsx` ефект следи за чакащи само със списъка на текущия профил и отваря
+  `PendingRecurringModal`, когато няма друг блокиращ прозорец (вкл. възстановяване,
+  което тече — `restoreInProgress`). Проверява се и при нов ден в отворено приложение
+  (`pendingCheckDay`, 1Б-03). „Добави избраните“ добавя избраните и вика `markAsAdded`
+  за **всеки** `recurringId`; „Затвори“/„×“ само отлагат чакащите до нов ден или до
+  нова чакаща дата (4-07); „Пропусни всички“ ги маркира след потвърждение. Чакащите
+  излизат преди „Месечна проверка“ и преди напомнянето за копие (6-09).
 
 ### 6.8 „Месечна проверка“ — `useMonthlyChecks(profileId)` и `utils/monthlyCheck.js`
 
@@ -481,8 +554,12 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 - `exportBackup(...)` — сглобява обекта (version 1.7), сваля Blob като
   `Финанси_Backup[_<profileName>]_DD.MM.YYYY.json`. `sanitizeFileName` маха
   `\ / : * ? " < > |`.
-- `importBackup(file)` — `FileReader` → `JSON.parse`, валидация, legacy миграция
-  (виж §5.3). Връща промис с данните или отхвърля с четимо съобщение.
+- `importBackup(file)` — `FileReader` → `JSON.parse`. Връща промис със суровите
+  данни или отхвърля с четимо съобщение.
+- `validateAndMigrateBackup(raw)` — проверка и уеднаквяване на копието, обща за файл,
+  Google Drive и Облака; при негодно копие хвърля с текст за потребителя (виж §5.3).
+- Свалянето: връзката е в страницата по време на клика, а файлът се освобождава след
+  60 s — Safari на iPhone започва свалянето по-късно (одит 2026-10, 5-19б).
 
 ### 7.4 `supabase.js`
 `createClient(VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY)` — единствен споделен
@@ -490,52 +567,65 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 
 ### 7.5 `supabaseAuth.js`
 
-- `signUpWithEmail`, `signInWithEmail`, `signOutFromSupabase`,
-  `getCurrentSession`, `resetPassword(email)` (redirect към `window.location.origin`;
-  валидира имейла преди извикване на Supabase, за да не се връщат англ. съобщения).
+- `signUpWithEmail`, `signInWithEmail`, `getCurrentSession`, `resetPassword(email)`
+  (redirect към `window.location.origin`; валидира имейла преди извикване на
+  Supabase, за да не се връщат англ. съобщения).
+- `signOutFromSupabase()` — изход **само от това устройство** (`scope: "local"`; по
+  подразбиране auth-js излиза от всички устройства — одит 2026-10, 3-11). Без връзка
+  хвърля и потребителят остава вписан.
+- Регистрация с включено потвърждение по имейл не дава сесия: приложението казва
+  „Изпратихме имейл за потвърждение“, а не „успешна“ (3-12).
 - Забравена парола: `resetPassword` праща имейл с линк; при отваряне на линка
   `supabase.auth.onAuthStateChange` получава събитие `PASSWORD_RECOVERY` →
   `useSupabaseStorage` вдига `showNewPassword` (форма за нова парола) →
-  `updatePassword()` вика `supabase.auth.updateUser({ password })`.
-- `useSupabaseStorage.translateSupabaseError(msg)` — превежда англ. грешки от
-  Supabase на български; ползва се във всички `catch` блокове и при `updatePassword`.
+  `updatePassword()` вика `supabase.auth.updateUser({ password })`. Развален или
+  изтекъл линк (грешка в адреса) се съобщава и се маха от адреса (3-14б).
+- Грешките при вход/регистрация/парола минават през
+  `useSupabaseStorage.translateSupabaseError(msg)` (англ. → бълг.); грешките при
+  качване — през `translateStorageError` в `supabaseStorage.js`.
 
 ### 7.6 `supabaseStorage.js`
 
 - Bucket `finances-backup`. Път на файла: `"<user.id>/<fileName>"`.
-- `transliterate()` — кирилица → латиница (за име на файла).
-- `buildFileName(profileName, profileId)` →
-  `Finances_Backup[_<translit>_<последни 4 от profileId>]_DD.MM.YYYY.json`.
-- `uploadBackupToSupabase`:
-  1. `upload(..., { upsert: true })` на новия файл **първо**;
-  2. чак след успех — `list` по префикс и `remove` на старите (различна дата).
-- `downloadBackupFromSupabase` — `list` по префикс, филтрира по точен regex за име,
-  взима най-новия по `updated_at`/`created_at`, `download` + `JSON.parse`.
-- `isExactBackupFileName` — regex `^<prefix>_\d{2}\.\d{2}\.\d{4}\.json$`.
+- Име: `Finances_Backup[_<профил>_<последни 4 от profileId>]_DD.MM.YYYY.json`. Името на
+  профила се транслитерира и остават само безопасни знаци (Supabase приема само ASCII, а
+  `/` би създал подпапка — одит 2026-10, 3-06); старите имена (само транслитерация) се
+  търсят и чистят също.
+- **Датирани копия:** по едно на ден (днешното се презаписва), пазят се последните
+  `BACKUPS_TO_KEEP = 14`; по-старите се трият едва след успешно качване на новото
+  (7-01).
+- `listBackupsFromSupabase(profileName, profileId)` — копията на профила **по име**
+  при всеки `profileId` (на ново устройство или при пресъздаден профил id-то е друго —
+  3-01), най-новото първо: `[{ fileName, updatedAt, size, isSameProfile }]`.
+  `downloadBackupFileFromSupabase(fileName)` — изтегля избраното.
+- Грешка „няма връзка“ носи белег `network` — авто-качването я пропуска тихо (3-10).
 
 ### 7.7 `googleDrive.js`
 
 - OAuth през Supabase: `supabase.auth.signInWithOAuth({ provider: "google",
-  options: { scopes: "…/auth/drive.file", redirectTo: origin } })`.
-- `accessToken` (модулна променлива) = `session.provider_token`.
-  `restoreSessionFromSupabase()` го възстановява от `getSession()`.
-- Папка `Finances_Backup` в Drive (`getOrCreateFolder`). Име на файл:
-  `Finances_Backup[_<profileName>]_DD.MM.YYYY.json`.
-- `findExistingFileByProfile` — търси по `name contains '<prefix>'`, филтрира с
-  точен regex; ако намери → `PATCH` (презапис), иначе `POST` (нов). Multipart
-  upload.
+  options: { scopes: "…/auth/drive.file", redirectTo: origin } })`. Преди тръгването
+  се пише `localStorage["google_oauth_pending"]`: само тогава грешка в адреса след
+  връщането се чете като отказ от свързване (3-14).
+- **Ключът за Drive** (`provider_token`) идва само веднъж — веднага след вход през
+  Google — и важи 1 час. Пази се отделно от Supabase сесията (там изчезва при
+  опресняването ѝ) в `localStorage["google_drive_token"]` с ~55 мин срок. След това е
+  нужно ново свързване: при качване излиза „Връзката с Google Drive изтече“ с бутон
+  „Свържи отново“ (одит 2026-10, 3-02). Кой вход е сесията, се гледа по `amr` в
+  access token-а (`utils/authSession.js`), не по `provider_token`.
+- Папка `Finances_Backup` в Drive (без втора папка при застъпващи се първи качвания —
+  3-07). Име на файл: `Finances_Backup[_<profileName>]_DD.MM.YYYY.json`; заявките са
+  URL-кодирани и екранирани (`escapeDriveQuery`) — `&`, `#`, `+`, `%`, `'` в името не
+  чупят търсенето (3-05).
+- **Датирани копия:** по едно на ден (днешното се презаписва с `PATCH`, иначе нов
+  файл), пазят се последните 14; по-старите отиват в кошчето на Drive (7-01).
+  `listBackupsFromDrive(profileName)` → `[{ fileId, fileName, updatedAt, size }]`.
 - `checkDriveResponse` — при 401/403 хвърля „Сесията е изтекла“.
-- `escapeDriveQuery` — екранира `\` и `'` за Drive `q=` синтаксиса.
-- **Ограничения на сесията** (документирани и в UI): `provider_token` живее ~1 час
-  (следващо качване след час може да се провали); при неотваряне на приложението
-  повече от ~седмица се иска ново свързване (Supabase по подразбиране пази сесията
-  ~1 седмица неактивност).
 - **Google OAuth „тестов режим“**: приложението е в тестов режим на OAuth consent
   екрана; нови потребители трябва да се добавят ръчно в Google Cloud Console →
   OAuth consent screen → Test users, иначе входът се отказва.
-- При режим само за Google Drive **никакви финансови данни не се изпращат към
-  Supabase** — Supabase служи единствено за OAuth. Данните отиват директно в Google
-  Drive на потребителя.
+- При връзка с Google Drive **финансовите данни не отиват в Supabase** — Supabase
+  служи само за OAuth. Сесия от вход през Google не се брои за връзка с Облака, а
+  преминаването към Drive изрично деактивира Облака (3-02).
 
 ### 7.8 `crossServiceSwitch.js`
 
@@ -549,17 +639,59 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 
 - `exportToExcel(...)` (ExcelJS) — по лист за всяка година, ред „ОБЩО ЗА МЕСЕЦА“,
   таблица „БАЛАНС“, отделен лист с пълна история. `saveWorkbook` сваля Blob.
-- `importFromExcel(file)` (SheetJS) — чете лист с историята, връща транзакции +
-  нови категории. Импортът в `ImportExportModal` **замества** всички транзакции.
+- `importFromExcel(file)` (SheetJS) — чете листа „История на транзакциите“ (първият
+  ред — заглавен). Всеки ред се проверява: категория, сума — число ≠ 0 (минус — разход;
+  точка или запетая), дата — ДД/ММ/ГГГГ, ДД.ММ.ГГГГ, ДД-ММ-ГГГГ, ГГГГ-ММ-ДД или Excel
+  дата (смятана в UTC — 5-18), която съществува. Връща
+  `{ transactions, invalidRows: [{ row, reasons }] }`; при поне един невалиден ред
+  нищо не се зарежда (одит 2026-10, 5-2, 5-3, 5-4). Импортът в `ImportExportModal`
+  **замества** транзакциите само на отворения профил.
+- Грешка при създаване на файла отхвърля промиса (`runAsync`) — прозорецът показва
+  съобщение, вместо да чака вечно (5-5).
 - `findDuplicates(existing, incoming)` — по дата+категория+тип+сума (толеранс 0.01).
 - `exportMonthlyStatsToExcel(transactions, rollingMonths, profileName)` — обвит в
   `setTimeout`, за да не блокира UI при много данни.
+
+### 7.10 `authSession.js`
+
+- `isGoogleSession(session)` — сесията е от вход през Google (връзка с Drive), а не с
+  имейл (Облак). Гледа `amr` в access token-а (пази се при опресняване); `provider_token`
+  не се ползва, защото изчезва при първото опресняване (одит 2026-10, 3-02).
+
+### 7.11 `categoryMatch.js`
+
+- `linkCategories(existing, incoming)` → `{ added, resolve }` — свързва входящи
+  категории (импорт от Excel, „Обедини“, „Копирай от друг профил“) със съществуващите
+  без значение на главни/малки букви; съществуващото изписване печели (1А-16).
+- `applyCategorySpelling(transactions, resolvers)`, `mergeCategoryLists`,
+  `sameCategory(a, b)` (ползва се и от „Месечна проверка“).
+
+### 7.12 `historyNote.js`
+
+- `getFirstMonth(transactions)`, `formatFirstMonth` — месецът на най-старата
+  транзакция, за бележката „данните започват от …“ в „Месечна статистика“ и в Excel,
+  когато периодът за осредняване започва преди нея (5-10).
+
+### 7.13 `restoreDiff.js`
+
+- Какво ще изчезне или ще се промени при „Замести“ — за прозореца
+  `RestoreLossModal` (одит 2026-10, 3-16; записът не зависи от него):
+  `diffTransactions` (по id, после по съдържание, после „Вероятно променена“ в един ден
+  с един тип и категория), `diffRecords` (повтарящи се, филтри, правила — по id, после
+  по ключ), `diffCategories`, `diffBudgets` (без периода), `diffCurrency`,
+  `hasRestoreLoss`.
+
+### 7.14 `storageInfo.js`
+
+- `requestPersistentStorage()` — иска от браузъра данните да не се трият сами при
+  недостиг на място; `getStorageUsage()` → `{ usage, quota, ratio }`; `formatBytes`;
+  `STORAGE_WARN_RATIO = 0.8` — над него панелът „Данни“ предупреждава (Б2а).
 
 ---
 
 ## 8. Компоненти (`src/components/`)
 
-`App.jsx` (≈2250 реда) е единственият контейнер. Държи цялото модално състояние и
+`App.jsx` (≈3760 реда) е единственият контейнер. Държи цялото модално състояние и
 логиката по възстановяване. Останалите компоненти са презентационни + локален
 state.
 
@@ -581,14 +713,19 @@ state.
 | `CopyTransactionsModal` | Копиране на транзакции директно от друг локален профил | — |
 | `MonthlyStats` | Средна месечна сума по категория за X завършени месеца + Excel експорт | — |
 | `ChartsModal` | 4 режима: Общо, Rolling avg (Общо/По категории), По категории, Pie chart | — |
-| `ImportExportModal` | Импорт/експорт Excel (`mode = "import" | "export"`) | Предупреждение при импорт (замества всичко) |
+| `ImportExportModal` | Импорт/експорт Excel (`mode = "import" | "export"`) | Потвърждение при импорт (замества транзакциите на отворения профил) |
+| `RestoreLossModal` | „Ще бъдат изтрити или променени данни“ преди „Замести“ при възстановяване (§10.4) | **Да** — „Изтрий и възстанови“ / „Обедини вместо това“ / „Назад“ |
+| `ErrorBoundary` | Аварийният екран „Нещо се обърка“ при грешка по време на рендер: „Презареди“ и „Свали резервно копие“ направо от базата (одит 2026-10, 7-07) | — |
 | `DateInput` | Поле за дата, разделено на ДД/ММ/ГГГГ с авто-фокус | — |
 | `UserGuideModal` | Ръководство за потребителя (20 разгъваеми секции; „Месечна проверка“ — секция 10) | — |
 
 Общ визуален шаблон за модал: `fixed inset-0 bg-black/40 … z-50`, карта
-`bg-blue-50 rounded-2xl shadow-xl max-w-sm`. Toast за успех: зелена лента горе
-(`z-[100]`). Блокиращ прозорец за грешка/внимание: overlay с оранжева/червена
-кутия.
+`bg-blue-50 rounded-2xl shadow-xl max-w-sm`, ограничена височина (`max-h-[90dvh]` и
+скрол — одит 2026-10, 6-02, 6-03, 6-05). Слоеве (`z-index`): прозорци `z-50`;
+съобщения за Drive/Облака, тостове и прозорците за състояние `z-[100]`; общият
+прозорец за потвърждение (`confirmDialog`) `z-[110]`; екранът „Възстановяване…“
+`z-[115]`; стекът от банери горе (грешка при запис, втори раздел, нова
+версия) `z-[121]` — страницата и прозорците започват под него (6-01).
 
 ---
 
@@ -596,19 +733,20 @@ state.
 
 ### 9.1 Споделена връзка Drive ↔ Облак
 
-И двете услуги ползват **един и същ Supabase Auth сесиен обект**:
+И двете услуги ползват **един и същ Supabase Auth сесиен обект**. Кой вход е
+сесията, казва `isGoogleSession` (`utils/authSession.js`, по `amr` в access token-а):
 
-- Сесия **с** `provider_token` → влизане през Google → третира се като **Google
-  Drive**. `useGoogleDrive` слуша `onAuthStateChange`; при `session.provider_token`
-  вика `setAccessToken` и `setConnected(true)`.
-- Сесия **без** `provider_token`, но с `user` → влизане с имейл/парола → третира
-  се като **Облак**. `useSupabaseStorage` брои това за връзка.
+- Вход през **Google** → **Google Drive**. Ключът за Drive се пази отделно
+  (`google_drive_token`, ~55 мин) — сесията не губи „Drive“ при опресняване (§7.7).
+- Вход с **имейл/парола** → **Облак**. `useSupabaseStorage` брои за връзка само сесия,
+  която не е от Google.
 
 Следствие: **само една от двете услуги може да е активна.** Свързването с едната
 изключва другата. `App.jsx` показва `showCrossServiceWarning` (`"toDrive"` /
 `"toSupabase"`) с изрично потвърждение, преди да превключи, и вика
 `markExpectedServiceSwitch()`, за да не изскочи веднага „връзката беше
-прекъсната“.
+прекъсната“. Преминаването към Drive изрично деактивира Облака (`supabaseDisable`),
+за да не качва Google сесията финансови данни в Supabase (одит 2026-10, 3-02).
 
 Двата hook-а пазят `selfDisconnectUntilRef` (5 s) за собствено предизвикано
 изключване и проверяват `isExpectedServiceSwitch()` (15 s), преди да покажат
@@ -619,20 +757,43 @@ state.
 И за Drive, и за Облака (`autoSync`): `"off"` | `"onChange"` | `"daily"`. Пази се в
 `localStorage` (`google_drive_settings` / `supabase_storage_settings` като JSON
 `{ autoSync }`). Обратна съвместимост: стара булева стойност → `onChange`/`off`.
+По подразбиране е `"off"` (виж §9.2.1).
 
-Ефектите в `App.jsx` (два отделни, по един за услуга) следят снапшот от
-`[transactions, expenseCategories, incomeCategories, savedFilters, profiles]`:
+Ефектите в `App.jsx` (два отделни, по един за услуга) чакат всички `isLoaded` флагове
+(§4) и следят снапшот от `[transactions, expenseCategories, incomeCategories,
+savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks]` —
+всичко, което влиза в копието (одит 2026-10, 3-09).
 
-- `onChange` + реална промяна → `setTimeout(1500 ms)` → качване на
-  `buildBackupData()`.
-- `daily` + `shouldRunDaily()` (сравнява `*_daily_backup_last` с днешната дата) →
-  качване, после `markDailyDone()`.
-- Пропуска се, ако: не всичко е заредено; има `pendingBackup` (тече
-  възстановяване); услугата не е свързана; няма транзакции и профилите са ≤ 1;
-  липсва име на активния профил.
-
-При провал на авто-качване в Drive се показва предупреждение „сесията може да е
-изтекла“.
+- **`onChange`:** промяната се отбелязва за профила в
+  `*_unsynced_change_at` **преди** проверките за връзка (3-08). След 1,5 s копието
+  (`buildBackupData()`) се качва във файла на **всеки** профил с некачени промени,
+  отвореният — първи (3-08б). Белегът се маха след успешно качване, само ако копието е
+  прочетено след последната промяна. Некачените промени се качват при връщане на
+  интернета (`onlineCount`), при свързване или при следващото отваряне.
+- **`daily`:** `shouldRunDaily()` сравнява `*_daily_backup_last` с днешната дата **по
+  местно време** (`getLocalDateKey`, не по UTC — 3-13); при нов ден в отворено
+  приложение се проверява наново (`pendingCheckDay`).
+- **Пропуска се, ако:** не всичко е заредено; тече възстановяване (`pendingBackup`);
+  услугата не е свързана; няма транзакции и профилите са ≤ 1; липсва име на активния
+  профил; няма интернет (`navigator.onLine === false` — без опит и без прозорец за
+  грешка, 3-10). Drive без валиден ключ → „Свържи отново“ веднъж на отваряне, без опит.
+- **Пазачи (`autoUploadWithGuard`):**
+  - първо качване от устройството (няма дата на последно качване, брой транзакции от
+    пазача и отговор „Възстанови“) и в облака вече има копие на профила → не качва, а
+    пита: „Възстанови“ / „Качи все пак“ / „Не качвай“ (3-04);
+  - профил след „Изтрий всички данни“ с по-малко транзакции от преди изтриването
+    (`*_deleted_all_profiles`) или рязък спад спрямо последното качване
+    (`*_last_upload_counts`: до 0 или с над 50% при поне 10 преди) → „Автоматичното
+    качване е спряно“ с „Качи“ / „Не качвай“ (7-01, 3-03);
+  - „Не качвай“ спира авто-качването към услугата до следващото отваряне или до
+    успешно ръчно качване.
+- Качванията към една услуга вървят едно след друго (`runInUploadQueue`, увиснало
+  качване не спира следващите повече от 60 s); поискано междувременно по-ново качване
+  пропуска остатъка от старото (3-07).
+- След възстановяване авто-качването не качва само: при „При всяка промяна“ се пита
+  „Да кача ли възстановените данни?“ (§10.4).
+- Облакът и Drive пазят по 14 датирани копия на профил (§7.6, §7.7), затова лошо
+  качване не изтрива по-старите копия.
 
 ### 9.2.1 Напомняне при свързване, ако авто-качването е изключено
 
@@ -666,6 +827,10 @@ const [autoUploadNotice, setAutoUploadNotice] = useState(null); // 'drive' | 'su
   при всяка промяна и показва `autoUploadNotice = "supabase"` само при истински
   преход `false → true` (не и при mount с вече `enabled: true` от localStorage).
 
+Прозорецът е озаглавен „Свързано с Google Drive“ / „Свързано с Облака“ с текст
+„Още една стъпка“. Флагът за Drive се пише и при преминаване от Облака към Drive през
+`showCrossServiceWarning` (одит 2026-10, 3-14).
+
 Причина да не се следи директно `driveConnected`/`supabaseEnabled` без флаг/`ref`:
 и двете стойности стават `true` и при обикновено отваряне на приложението от вече
 свързан потребител — модалът би изскачал при всяко зареждане, не само при
@@ -673,10 +838,16 @@ const [autoUploadNotice, setAutoUploadNotice] = useState(null); // 'drive' | 'su
 
 ### 9.3 Ръчни действия
 
-- `handleDriveUpload` / `handleSupabaseUpload` → `buildBackupData()` → качване;
-  при успех обновяват датата на последно качване.
-- „Възстанови от Drive/Облака“ → сваля суровите данни →
-  `normalizeBackupProfileIds` → същият поток на възстановяване като при файл (§10).
+- `handleDriveUpload` / `handleSupabaseUpload` → `buildBackupData()` → през
+  `manualUploadWithGuard`: при първо качване от устройството и съществуващо копие в
+  облака — „Възстанови“ / „Качи все пак“; при „Изтрий всички данни“ или рязък спад —
+  потвърждение (същите пазачи като в §9.2). При успех се обновява датата на последно
+  качване. Ако данните на устройството не могат да се прочетат — съобщение, нищо не се
+  качва.
+- „Възстанови от Google Drive/Облака“ → списък с копията на профила (по име): едно —
+  направо, повече — избор по дата и размер (`cloudBackupChoices`). Избраното се
+  изтегля и минава през **същото начало като файла** — `beginRestore` →
+  `validateAndMigrateBackup` → `normalizeBackupProfileIds` (одит 2026-10, 2А-06).
 
 ---
 
@@ -685,46 +856,75 @@ const [autoUploadNotice, setAutoUploadNotice] = useState(null); // 'drive' | 'su
 ### 10.1 Локални
 
 - „Свали резервно копие“ → `handleBackupExport` → `buildBackupData()` →
-  `exportBackup()`. Записва `last_local_backup_date`.
+  `exportBackup()`. Записва `last_local_backup_date`. Ако базата не може да се прочете,
+  се предлага копие само на отворения профил от паметта (`offerActiveProfileBackup`,
+  с `onlyProfile: true`; не нулира напомнянето за копие — одит 2026-10, 7-02).
 - „Възстанови от файл“ → скрит `<input type="file" accept=".json">` →
-  `handleBackupFileSelect`.
+  `handleBackupFileSelect` → `importBackup` → `beginRestore`.
 
 ### 10.2 `buildBackupData()` (в `App.jsx`)
 
-Чете от IndexedDB данните на **всички** профили (категории, транзакции, филтри,
-повтарящи се, валути, бюджети), като за активния профил ползва актуалния React
-state. Връща обект version `1.7` (виж §5.3; правилата на „Месечна проверка“ — §6.8).
+Чете всички store-ове от копието през `runTx` (`BACKUP_STORES`: категории,
+транзакции, филтри, повтарящи се, валути, бюджети, правила) за **всички** профили.
+За активния профил категориите, валутата, бюджетите и транзакциите се вземат от паметта
+(там са и още незаписаните промени) само ако са заредени за него; докато профилът се
+зарежда — от базата (2А-12). Грешка при четене → `BACKUP_READ_ERROR` и копие **не** се
+прави (никакво тихо непълно копие — 7-02). Връща обект version `1.7` (виж §5.3;
+правилата на „Месечна проверка“ — §6.8).
 
 ### 10.3 `normalizeBackupProfileIds(data)`
 
 Ако профил от копието има различен `id`, но същото име (case-insensitive) като
 локален профил → пренасочва всички `profileId`-та (транзакции, филтри, повтарящи
-се, `profileCategories`, `profileCurrencies`, `profileBudgets`, `activeProfileId`)
-към локалния `id`. Връща `{ data, remappedIds }`; `remappedIds` се ползва за
-допълнителното предупреждение „сигурен ли си, че е същият човек“.
+се, правила, `profileCategories`, `profileCurrencies`, `profileBudgets`,
+`activeProfileId`) към локалния `id`. Не се свързва по име, ако профилът съвпада по
+id, ако id-то на локалния е на друг профил в копието или друг профил вече е свързан с
+него — тогава несвързаният остава нов и получава „Име (2)“ (2А-14). Връща
+`{ data, remappedIds }`; `remappedIds` се ползва за допълнителното предупреждение
+„сигурен ли си, че е същият човек“.
 
 ### 10.4 Поток на възстановяване
 
-1. Раздели профилите от копието на **съвпадащи** (има локален с този `id` или
-   име) и **нови**.
-2. Ако има съвпадащи → `showConflictModal`: за всеки — избор
-   `backup` (замести) / `local` (запази локалните) / `merge` (добави транзакциите).
-3. `showRestoreConfirm` — обобщение с предупреждения според избора.
-4. `finishRestore(remainingProfiles, backupData)`:
-   - `local` → нищо, само отчита.
-   - `merge` → изчислява дубликати (дата+категория+тип+сума, толеранс 0.01);
-     ако има → `showRestoreDuplicates` (потребителят избира кои дубликати да
-     влязат); `handleRestoreDuplicatesConfirm` довършва и продължава с останалите.
-     „Откажи“ тук спира **цялото** възстановяване.
-   - `backup` → `replaceAllTransactions(backupTxs, profileId)`.
-   - `finishRestoreForProfile` — възстановява категории, валута, бюджети, филтри,
-     повтарящи се за профила (при `merge` — обединяване, не заместване).
-5. Нови профили → `showAddNewProfilesConfirm` → `handleAddNewProfilesConfirm(true/false)`.
-6. `showRestoreDone` — обобщение по профил (възстановен / обединен / запазен
-   локално / пропуснат).
+1. `beginRestore(rawData, source)` — обща за файл, Drive и Облака:
+   `validateAndMigrateBackup` → `normalizeBackupProfileIds`. Профил, който го има и на
+   устройството, пази **локалното** име и дата на създаване (2А-13, 2Б-03). Профилите
+   се делят на **съвпадащи** (по id) и **нови**. Състоянието (вкл. `pendingBackup`,
+   който спира auto-sync) се задава чак след успешното четене (2А-05).
+2. Ако има съвпадащи → `showConflictModal`: за всеки — `backup` (замести) / `local`
+   (запази локалните) / `merge` (обедини). По подразбиране `backup` е избрано само за
+   отворения профил, за другите — `local` (копието може да е по-старо за тях — 3-16).
+3. `showRestoreConfirm` → „Потвърди“ (`handleRestoreConfirmClick`):
+   `buildRestoreLossReport` сравнява всеки профил със „Замести“ с устройството
+   (`utils/restoreDiff.js`); ако нещо ще изчезне или ще се промени →
+   `RestoreLossModal`: „Изтрий и възстанови“ / „Обедини вместо това“ (профилите със
+   загуби минават на `merge`) / „Назад“.
+4. **Първо всички въпроси, после един запис** (`askRestoreQuestions`, 2А-08): за
+   всеки профил с `merge` се търсят вероятни дубликати (дата + категория + тип + сума,
+   разлика < 0.01) → `showRestoreDuplicates` (отговорът само се запомня); после
+   въпросът за новите профили (`showAddNewProfilesConfirm`). „Откажи“ на който и да е
+   въпрос спира **цялото** възстановяване и нищо не е записано.
+5. `applyRestore` записва всичко наведнъж: `backup` →
+   `replaceAllTransactions(копието)`; `merge` → локалните + избраните от копието;
+   `finishRestoreForProfile` — категории (+ категориите на транзакциите и
+   повтарящите се от копието), валута и бюджети (само при `backup` и само ако копието
+   ги има за профила — 2А-02), филтри, повтарящи се (при `merge` — без дубликати по id
+   и съдържание, по-късната дата на последно добавяне — 1А-07, 2А-17), правила (§6.8);
+   `withFreeIds` дава нов id на запис, чийто id е на друг профил (2А-04); после новите
+   профили (`restoreNewProfiles`).
+6. Всяка стъпка минава през `runRestoreStep`: екранът е блокиран
+   (`restoreInProgress`, „Възстановяване…“), второ натискане и второ възстановяване не
+   правят нищо, чакащите повтарящи се изчакват (2Б-01, 2А-10, 2А-11, 2А-19). Провален
+   запис спира възстановяването (`ensureSaved`) и `failRestore` казва кои профили са
+   приложени и кой — частично (2А-01).
+7. `finalizeRestore` → `showRestoreDone`: обобщение за **всички** профили (възстановен
+   / обединен / запазен локално / пропуснат), включително при нови профили (2А-07);
+   филтърът се изчиства само ако данните на отворения профил са сменени (2Б-04). При
+   „При всяка промяна“ след затварянето се пита „Да кача ли възстановените данни?“ —
+   „Не качвай“ спира авто-качването до следващото отваряне (2А-09).
 
 Рефове за оркестрация: `pendingNewProfilesRef`, `completedRestoreProfilesRef`,
-`driveSnapshotRef`, `supabaseSnapshotRef`, `backupFileRef`, `lastFilterLoadedForRef`.
+`restoreCurrentProfileRef`, `restoreMergePlanRef`, `restoreBusyRef`,
+`restoreUploadAskRef`, `driveSnapshotRef`, `supabaseSnapshotRef`, `backupFileRef`.
 
 ### 10.5 Напомняне за резервно копие
 
@@ -756,15 +956,23 @@ state. Връща обект version `1.7` (виж §5.3; правилата н�
 
 - **Многотабова защита**: `navigator.locks.request("finance_app_open_tab",
   { ifAvailable: true }, …)`. Ако lock-ът не се вземе → `multiTabWarning`
-  (оранжева лента). Причина: `transactions`/`recurring` се презаписват изцяло при
-  всеки запис, така че два таба тихо си затриват промените.
+  (оранжева лента). Причина: два отворени копия на приложението си презаписват
+  промените (последният записал печели).
 - **`db.onblocked`** → `alert` при отворен таб със стара версия на схемата.
 - **Провал при запис** → `reportDBError()` → `dbWriteError` (червена лента с
-  инструкция да се свали копие и да се презареди).
-- **Flush при unmount** — `useTransactions` записва „pending“ данни синхронно при
-  смяна на профил/затваряне.
-- **`loadedForProfileRef` / `lastFilterLoadedForRef`** — пазят срещу запис със
-  стари данни при бърза смяна на профил.
+  инструкция да се свали копие и да се презареди; при липса на място — „Няма място на
+  устройството“). Всички hooks викат `reportDBError` при провал (одит 2026-10, 1А-04).
+- **Зареждане за правилния профил** — `loadedForProfileRef` (транзакции, категории,
+  валута, бюджети) и профилът, пазен със списъка (правила), пазят срещу запис на
+  данните на един профил под друг при бърза смяна (1А-01); `lastFilterLoadedForRef` —
+  същото за последния филтър.
+- **Последните промени при затваряне** — `useTransactions` записва чакащото веднага
+  при скриване на таба/`pagehide` и пази снимка в localStorage, която се записва при
+  следващото зареждане (§6.2, 1А-08).
+- **Постоянно хранилище** — при старт `requestPersistentStorage()` иска браузърът да
+  не трие данните сам; заетото място се вижда в панела „Данни“ (Б2а).
+- **Аварийният екран** (`ErrorBoundary`) — при грешка по време на рендер вместо бял
+  екран: „Презареди“ и „Свали резервно копие“ направо от базата (7-07).
 
 ---
 
@@ -808,8 +1016,9 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 | „Автоматично качване“ (Google Drive) — всяка смяна | радио, `onChange` | `warning` | `driveToggleAutoSync(value)` |
 | „Автоматично качване“ (Облак) — всяка смяна | радио, `onChange` | `warning` | `supabaseToggleAutoSync(value)` |
 
-Съобщенията за трите бутона динамично добавят изречение, ако другата услуга е
-свързана (обща връзка — ще се прекъсне и тя).
+Съобщенията за „Изключи Google Drive“ и „Изход от облака“ в кода добавят изречение,
+ако другата услуга е свързана. На практика то не се показва: двете услуги не могат да
+са свързани едновременно (§9.1).
 
 ### 13.4 Умишлено НЕ са с потвърждение
 
@@ -834,21 +1043,18 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 
 ### 14.1 Технически дълг
 
-- `npm run lint` показва **2 грешки и 3 предупреждения**, всички **отпреди
-  промените по потвържденията** (не са внесени тук):
-  - `no-unused-vars`: `addNewProfiles` в `App.jsx`.
-  - `react-hooks/immutability` + `react-hooks/exhaustive-deps`: `buildBackupData`
-    се използва в `useEffect` преди декларацията си (function hoisting работи, но
-    линтърът предупреждава), и няколко ефекта с непълни зависимости (умишлено, за
-    да не се пускат авто-качвания при всяко ре-рендиране).
-- Билдът предупреждава за chunk > 500 kB (един голям бъндъл, ~2.3 MB / ~660 kB
+- `npm run lint` показва **38 проблема (33 грешки, 5 предупреждения)** към
+  2026-11-30 — правила `react-hooks/set-state-in-effect` (зареждане в ефект),
+  `no-unused-vars`, `react-hooks/exhaustive-deps` (ефекти с умишлено непълни
+  зависимости, за да не се пускат авто-качвания при всяко ре-рендиране),
+  `react-hooks/static-components`, `react-hooks/immutability` (`buildBackupData` се
+  ползва в ефект преди декларацията си) и `no-useless-escape`. Плъгинът е същият от
+  първия комит; промените не внасят нови.
+- Билдът предупреждава за chunk > 500 kB (един голям бъндъл, ~2.5 MB / ~690 kB
   gzip). Няма code-splitting.
 - Няма автоматизирани тестове.
 - `package.json` `version` не отразява показваната версия (тя е в
   `UserGuideModal.jsx`, секция 1).
-- Съществува и по-стар файл `Техническо_описание_20260719.docx` в основната папка;
-  този `TECHNICAL.md` е актуалната и пълна референция (включва и цялото съдържание
-  на `.docx`).
 
 ### 14.2 Съзнателно приети ограничения (без промяна в кода)
 
@@ -857,14 +1063,14 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 - **Race condition при изтриване на профил**: тесен прозорец, в който фонов запис
   на транзакции в IndexedDB може да се застъпи с изтриването на профила. Оставен
   без поправка по решение на потребителя.
-- **Тесен прозорец при бърза транзакция след смяна на профил** (виж §16, т. 52):
-  транзакция, добавена в първите ~1–2 сек след смяна на профил (преди пълното
-  зареждане), може да пропусне едно `onChange` качване; следващата промяна качва
-  пълно копие.
 - **Нови профили от резервно копие — all-or-nothing**: няма частичен избор кои
   нови профили да се добавят при Restore — само „Да, добави ги“ / „Не, пропусни
   ги“.
 - **Няма масово изчистване на бюджетни лимити**: лимитите се трият поотделно.
+- **Периодът на бюджета не се превърта сам** към новия месец, освен при отметка
+  „Винаги текущ месец“; картата „Разходи“ показва периода (одит 2026-10, 4-14).
+- **Затваряне на чакащите повтарящи се („Затвори“/„×“) само ги отлага** до нов ден или
+  нова чакаща дата; „Пропусни всички“ ги пропуска завинаги след потвърждение (4-07).
 - **Полето „Категория“ се изчиства при фокус** (в новата транзакция и в
   повтарящите се) — оставено нарочно; няма риск от загуба на данни, защото запис
   без категория се отхвърля от валидацията.
@@ -872,10 +1078,10 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   показва се предупреждение, но стойността не се ограничава принудително.
 - **Преименуване на профил не мести облачните файлове**: старите копия в Google
   Drive/Облака остават под старото име; показва се само предупреждение. „Възстанови“
-  под новото име не намира копие, докато не се качи ново.
-- **Лентата при провал на запис в IndexedDB е само уведомление** — при реален
-  провал (напр. пълна квота) данните пак не се записват, но потребителят може
-  веднага да свали резервно копие от паметта.
+  под новото име не ги намира, докато не се качи ново.
+- **Лентата при провал на запис в IndexedDB е само уведомление** — данните, които не
+  са записани, остават само в паметта. „Свали резервно копие“ чете от базата; ако тя не
+  може да се прочете, се предлага копие само на отворения профил от паметта (7-02).
 - **Браузър без Web Locks API**: многотабовото предупреждение просто не се показва
   (без друга промяна в поведението).
 
@@ -918,8 +1124,12 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   `event.relatedTarget` — ненадежден на мобилни), за да може да се въведе
   двуцифрено число, започващо с „1“, с пауза между цифрите.
 - При ден 29 / месец февруари полето за година допуска 29 дни, докато годината не е
-  напълно въведена (< 4 цифри); истинската проверка за високосна година се прилага
-  чак след пълно попълване (иначе `29/02/2024` тихо ставаше `28/02/2024`).
+  напълно въведена (< 4 цифри); проверката за високосна година се прилага чак след
+  пълно попълване. Ако пълната година е невисокосна, 29.02 става 28.02 **със
+  съобщение** (одит 2026-10, 4-03).
+- `onComplete` — само когато потребителят сам допише годината (не при допълването на
+  нулите след blur), за да може формата да премести фокуса; при blur стойностите се
+  четат от самите полета (4-02).
 
 ### `RecurringModal.jsx`
 - Списъкът е нареден по деня от `startDate` (най-малкият ден — най-отгоре).
@@ -963,17 +1173,22 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 ### `ImportExportModal.jsx`
 - `mode="export"` + активен филтър → предупреждение преди експорт; без филтър →
   директно генерира и затваря.
-- `mode="import"` → file picker; при отказ модалът се затваря през `onCancel`
-  (надеждно на iOS) + `handleFocusBack` (резервно за десктоп). Успешен импорт →
-  стъпка „confirm“ с брой транзакции и предупреждение, че всичко ще бъде заменено.
+- `mode="import"` → прозорецът е видим и има „Избери файл“ и „Откажи“; отказ от
+  избора се хваща със собствен слушател за `cancel` (5-8). Невалидни редове → списък
+  кои редове и защо, нищо не се зарежда. Валиден файл → стъпка „confirm“ с брой и сума
+  по тип и периода; „Да, зареди новите данни“ чака записа („Записване…“) — при провал
+  прозорецът остава с „Опитай пак“ / „Затвори“ (екранът се връща към старите данни),
+  категориите от файла се добавят само при успех (7-09).
 
 ### `MergeProfileModal.jsx` / `CopyTransactionsModal.jsx`
 - И двата са тристъпкови (избор → дубликати → готово). Дубликати: дата + категория
   + тип + сума (разлика < 0.01), чекбоксите по подразбиране изключени.
 - Всяка внесена/копирана транзакция получава **ново уникално id** (с пореден номер
   в партидата — виж §16, т. 74), за да не се губят записи при съвпадащи id.
-- `MergeProfileModal` добавя новите категории от файла; `CopyTransactionsModal`
-  **не** копира категории, само транзакции (чете директно от IndexedDB).
+- И двата добавят категориите, които активният профил няма, без значение на
+  главни/малки букви (`linkCategories` — одит 2026-10, 1А-16, 5-6);
+  `CopyTransactionsModal` показва „Добавени категории“ в стъпката „готово“ и чете
+  транзакциите на другия профил директно от IndexedDB.
 
 ### `ProfileModal.jsx`
 - `canClose` (по подразбиране `true`); `App.jsx` подава `profiles.length > 0`. При
@@ -985,8 +1200,8 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 ## 16. История на одитите и поправките (хронологично)
 
 Този раздел обяснява **защо съществува** голяма част от нетривиалния код —
-всяка точка описва поправен бъг или съзнателно решение, датирано по одити. Пренесено
-и консолидирано от `Техническо_описание_20260719.docx`.
+всяка точка описва поправен бъг или съзнателно решение, датирано по одити. Точките до
+одит 2026-10 са пренесени от вече изтрития `Техническо_описание_20260719.docx`.
 
 ### Одит юли 2026 — цялостен преглед
 
@@ -1196,6 +1411,86 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   презареждане на вече активна сесия) — `sessionStorage` флаг за Drive (заради
   OAuth пренасочването), `useRef` преход за Облака. Пълни подробности в §9.2.1.
 
+### Одит 2026-10 (в ход — до етап В2-5 включително)
+
+Цялостен одит в 7 части (`AUDIT_2026-10_част-*.md`): 132 находки — 3 критични,
+13 високи, 48 средни, 68 ниски. Редът на поправяне е в част 7, §5; състоянието — в
+`AUDIT_STATUS.md`, а подробностите за всяка поправка — в `AUDIT_FIXED.md`. Номерата
+по-долу са номерата на находките. Последен комит преди одита: `c2c62a7`.
+
+**Остава (към 2026-11-30):** В2 — 5-12, 5-20, 5-21, 5-22, 5-24; В3 (профили, импорт и
+копиране от друг профил — 11 находки); В4 (общо за прозорците и мобилното — 18
+находки); остатъци 5-9б, 5-10б, 3-08в, 1Б-03в, 1А-16б, 7-09б; от документите — Д-01
+(§3), Д-19 (§7.9) и Р-24, които зависят от поправки във В3/В4.
+
+**А — най-рисковите:**
+- `dbf6974` (1А-01, 1А-03, 1Б-04) — две бързи смени на профил вече не изтриват
+  транзакциите на междинния; транзакция, добавена по време на зареждането, не се губи;
+  прочетеното не се записва обратно.
+- `f52e868` (1А-08) — последните промени преди затваряне на таба (снимка в
+  localStorage, §6.2).
+- `5052d33` (3-01), `e68596c` (3-06) — копието в Облака се намира по име на ново
+  устройство; безопасно име на файла.
+- `b0b819c`, `c00bbb2`, `23c3b99` (7-01) — по 14 датирани копия в Облака и в Drive и
+  пазач при рязко намаляване на транзакциите.
+- `68f59b7` (3-05) — URL-кодиране на заявките към Drive.
+- `a41d628` (3-04) — първо качване от ново устройство пита, ако в облака има копие.
+- `3037d72` (1А-17, 3-03) — „Изтрий всички данни“: верен текст и пазач преди качване.
+- `bb98d05` (3-15) — преведени съобщения при облачно възстановяване.
+
+**Б — мрежата за безопасност и възстановяването:**
+- `5609a3e` (7-07) — `ErrorBoundary` (аварийният екран).
+- `77974d5`, `45c38ed`, `cadbd06` (1А-04, 1А-05, 1А-06, 1А-09, 1А-10, 1А-11) — общ
+  `runTx`, `replaceByProfile`, затворена връзка, повреден запис.
+- `1b3cd2e`, `76e5065`, `d733e4c`, `38240af` (2А-01, 2Б-01, 2А-10, 2А-11, 2А-19,
+  2А-05) — грешки по време на възстановяване, блокиран екран, без двойно натискане.
+- `ce4e498` (2А-06, 2А-20, 3-15) — `validateAndMigrateBackup`.
+- `b6dce84` (2А-07, 2А-18, 2Б-04), `f73ff30` (2А-08), `ac29dac` (2А-02),
+  `637359a` (2А-13, 2Б-03), `0c17d28` (2А-09), `be0b15a` (2А-14), `dd5febb` и
+  `0b1d90d` (2А-16), `e172294` (2Б-02) — потокът на възстановяване (§10.4).
+- `320e7b9`, `29781c0`, `65f13c9` (Б2а) — постоянно хранилище, заето място, лента
+  „Няма място на устройството“.
+- `8d5cc2e` (7-02, 2А-12) — `buildBackupData` цяло или изобщо не.
+- `1f283dc` (1А-07/2А-03, 2А-04, 2А-17) — повтарящи се и филтри при „Обедини“.
+- `95c0c11`, `985d45f`, `b813774`, `c745708`, `cd64d25`, `98d1058`, `bd806ad`
+  (1А-02, 1Б-03, 1Б-02, 7-04, 7-10, 6-09, 4-07, 4-10, 4-11) — чакащите повтарящи се и
+  графикът им (§6.7).
+- `9a52170` (3-02), `45f6b7d` (3-11), `3792730` (3-12), `518f8f0` (3-14),
+  `0062a0e` (3-13), `8aa74a0` (3-07), `d4dc021` (3-08), `1b66b21` (3-09),
+  `820106d` (3-10), `fd0a453` (3-14б), `dcbff25` (3-16), `0d5eb16` (3-08б) — облакът и
+  авто-качването (§7.5–§7.7, §9).
+- `f925e01`, `08d8248`, `3463dfe`, `5ff0f71` (4-01, 7-03, Б6-1в, 4-06, Б6-1б) —
+  преименуване и изтриване на категория минават през всичко, което сочи към нея.
+- `d5620c8` (5-6), `7c2653f` (1А-16) — категориите извън списъка и главните/малките
+  букви при импорт, „Обедини“ и копиране.
+- `a00280b`, `861ce21`, `033d468`, `b8525f4`, `c0f9d9d` (5-2, 5-3, 5-4, 5-18, 5-5,
+  6-11, 5-8, 6-10, 5-23, 7-09, 5-19, 5-19б) — импорт и експорт към Excel, сваляне на
+  файлове.
+- `ac06802`, `82e6332`, `2ad36ec` (6-02, 6-03, 6-01, 6-05) — височина на прозорците и
+  стекът от банери горе.
+
+**В — дати, форми, графики:**
+- `0d85b2b` (4-05, 4-18, 1А-15, 5-15) — `parseDate` само за пълна и реална дата.
+- `24e8630` (4-02, 4-15), `c78b4a7` (4-03, 4-17) — `DateInput` и филтърът.
+- `129a275` (4-04, 7-06), `8301323` (4-09) — редакцията на транзакция.
+- `42448f2` (4-16, 4-13) — горна граница 1 000 000 за суми и лимити.
+- `7f132d7` (4-14) — „Винаги текущ месец“ за бюджета.
+- `adde221` (5-1), `6fe82fa` (5-7), `0437ac7` (5-9), `e03e534` (5-10),
+  `d721a1e` (5-11) — „Графики“, „Месечна статистика“ и Excel статистиката.
+
+**Корекции на по-старите точки в този раздел:**
+- т. 32 и т. 67 — предупреждението в „Изтрий всички данни“: виж 3-03 по-горе.
+- т. 52 и т. 65 — бърза транзакция след смяна на профил вече не се губи (1А-03).
+- т. 53 — `reportDBError` вече се вика при провал във всички hooks (1А-04).
+- т. 69 — обобщението след възстановяване изброява всички профили (2А-07).
+
+### След одита: „Месечна проверка“ (2026-11)
+
+Нова функция между етапи В2 и В3 на одита (виж §6.8): `f3d361c` (store
+`monthly_checks`, база v10, изчисление и hook), `d690871` (прозорецът и бутонът),
+`5faddd8` (автоматичната проверка при отваряне), `882b20b` (категории и профили),
+`c2a973b` (резервни копия, формат 1.7), `f1b2f78` (документация, ръководство 1.9.7).
+
 ---
 
 ## 17. Бърза карта на файловете
@@ -1203,7 +1498,7 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 ```
 src/
   App.jsx                     # контейнер: state, модали, auto-sync, възстановяване, confirmDialog
-  main.jsx                    # createRoot → <App />
+  main.jsx                    # createRoot → <ErrorBoundary><App /></ErrorBoundary>
   index.css                   # @import "tailwindcss" + фон/помощни класове
   constants/categories.js     # DEFAULT_*_CATEGORIES, sortCategories
   hooks/
@@ -1228,5 +1523,10 @@ src/
     supabaseStorage.js        # bucket "finances-backup", именуване, upload/download
     googleDrive.js            # Drive API: папка, качване (PATCH/POST), сваляне
     crossServiceSwitch.js     # маркер за очаквано превключване Drive↔Облак
-  components/                 # виж таблицата в §8
+    authSession.js            # isGoogleSession — вход през Google (Drive) или с имейл (Облак)
+    categoryMatch.js          # категории без значение на главни/малки букви (linkCategories, sameCategory)
+    historyNote.js            # месецът на най-старата транзакция (бележка в статистиката)
+    restoreDiff.js            # разликите за „Ще бъдат изтрити или променени данни“
+    storageInfo.js            # постоянно хранилище и заето място
+  components/                 # виж таблицата в §8 (вкл. ErrorBoundary, RestoreLossModal)
 ```
