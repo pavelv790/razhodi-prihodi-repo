@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { assignOrderedIds } from "../hooks/useTransactions";
 import { isValidDate } from "./formatters";
 import { getFirstMonth, formatFirstMonth } from "./historyNote";
+import { buildMonthSums, rollingAverage } from "./monthSums";
 
 const COLOR = {
   titleBg:  "FFFF00",
@@ -86,14 +87,9 @@ export const exportToExcel = (
     "юли","август","септември","октомври","ноември","декември",
   ];
 
-  const getAmount = (year, month, type, category) =>
-    transactions
-      .filter((t) => {
-        if (t.type !== type || t.category !== category) return false;
-        const [, tm, ty] = t.date.split("/").map(Number);
-        return ty === year && tm === month;
-      })
-      .reduce((sum, t) => sum + Number(t.amount), 0);
+  // Едно обхождане на транзакциите, после готови суми за всяка клетка (одит 2026-10, 5-20)
+  const sums = buildMonthSums(transactions);
+  const getAmount = (year, month, type, category) => sums.category(type, category, year, month);
 
   // Категории, които има в подадените транзакции, но ги няма в списъка на профила (копирани от друг
   // профил, остатък от старо преименуване) — иначе отпадат от годишните листове, ОБЩО и БАЛАНС (одит 2026-10, 5-6)
@@ -370,37 +366,12 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
   const lastCompletedYear  = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
   const lastCompletedMonth = now.getMonth() === 0 ? 12 : now.getMonth();
 
-  const getRollingAverage = (category, type, targetYear, targetMonth) => {
-    let total = 0;
-    for (let i = 0; i < rollingMonths; i++) {
-      let mo = targetMonth - i, yr = targetYear;
-      while (mo <= 0) { mo += 12; yr--; }
-      total += transactions
-        .filter((t) => {
-          if (t.type !== type || t.category !== category) return false;
-          const [, tm, ty] = t.date.split("/").map(Number);
-          return ty === yr && tm === mo;
-        })
-        .reduce((s, t) => s + Number(t.amount), 0);
-    }
-    return total / rollingMonths;
-  };
-
-  const getTotalRollingAverage = (type, targetYear, targetMonth) => {
-    let total = 0;
-    for (let i = 0; i < rollingMonths; i++) {
-      let mo = targetMonth - i, yr = targetYear;
-      while (mo <= 0) { mo += 12; yr--; }
-      total += transactions
-        .filter((t) => {
-          if (t.type !== type) return false;
-          const [, tm, ty] = t.date.split("/").map(Number);
-          return ty === yr && tm === mo;
-        })
-        .reduce((s, t) => s + Number(t.amount), 0);
-    }
-    return total / rollingMonths;
-  };
+  // Едно обхождане на транзакциите, после готови суми за всяка клетка (одит 2026-10, 5-20)
+  const sums = buildMonthSums(transactions);
+  const getRollingAverage = (category, type, targetYear, targetMonth) =>
+    rollingAverage(sums, type, category, targetYear, targetMonth, rollingMonths);
+  const getTotalRollingAverage = (type, targetYear, targetMonth) =>
+    rollingAverage(sums, type, null, targetYear, targetMonth, rollingMonths);
 
   const years = [...new Set(transactions.map((t) => Number(t.date.split("/")[2])))].sort((a, b) => b - a);
   const firstMonth = getFirstMonth(transactions);

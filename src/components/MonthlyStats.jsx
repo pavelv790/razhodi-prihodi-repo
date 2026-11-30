@@ -3,6 +3,7 @@ import { X, FileDown } from "lucide-react";
 import { formatAmount } from "../utils/formatters";
 import { exportMonthlyStatsToExcel } from "../utils/excel";
 import { getFirstMonth, formatFirstMonth } from "../utils/historyNote";
+import { buildMonthSums, rollingAverage } from "../utils/monthSums";
 
 // Връща последните rollingMonths ЗАВЪРШЕНИ месеца (текущият не се включва)
 const getWindowMonths = (rollingMonths, targetYear, targetMonth) => {
@@ -16,44 +17,13 @@ const getWindowMonths = (rollingMonths, targetYear, targetMonth) => {
   return months;
 };
 
-const getRollingAverage = (transactions, category, type, rollingMonths) => {
+// Средна месечна сума на категория (category) или на целия тип (category = null) за последните rollingMonths
+// завършени месеца; sums са готовите суми от едно обхождане (одит 2026-10, 5-20)
+const getRollingAverage = (sums, category, type, rollingMonths) => {
   const now = new Date();
   const lastMonth = now.getMonth() === 0 ? 12 : now.getMonth();
   const lastYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
-  const window = getWindowMonths(rollingMonths, lastYear, lastMonth);
-  const total = window.reduce((sum, { year, month }) => {
-    return (
-      sum +
-      transactions
-        .filter((t) => {
-          if (t.type !== type || t.category !== category) return false;
-          const [, tm, ty] = t.date.split("/").map(Number);
-          return ty === year && tm === month;
-        })
-        .reduce((s, t) => s + Number(t.amount), 0)
-    );
-  }, 0);
-  return total / rollingMonths;
-};
-
-const getTotalRollingAverage = (transactions, type, rollingMonths) => {
-  const now = new Date();
-  const lastMonth = now.getMonth() === 0 ? 12 : now.getMonth();
-  const lastYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
-  const window = getWindowMonths(rollingMonths, lastYear, lastMonth);
-  const total = window.reduce((sum, { year, month }) => {
-    return (
-      sum +
-      transactions
-        .filter((t) => {
-          if (t.type !== type) return false;
-          const [, tm, ty] = t.date.split("/").map(Number);
-          return ty === year && tm === month;
-        })
-        .reduce((s, t) => s + Number(t.amount), 0)
-    );
-  }, 0);
-  return total / rollingMonths;
+  return rollingAverage(sums, type, category, lastYear, lastMonth, rollingMonths);
 };
 
 // Взима всички категории, които имат поне една транзакция в прозореца
@@ -145,11 +115,12 @@ const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFi
     setIsCalculating(true);
     const timer = setTimeout(() => {
       const cats = getCategoriesInWindow(data, activeTab, rollingMonths);
+      const sums = buildMonthSums(data);
       const avgs = {};
       cats.forEach((cat) => {
-        avgs[cat] = getRollingAverage(data, cat, activeTab, rollingMonths);
+        avgs[cat] = getRollingAverage(sums, cat, activeTab, rollingMonths);
       });
-      const total = getTotalRollingAverage(data, activeTab, rollingMonths);
+      const total = getRollingAverage(sums, null, activeTab, rollingMonths);
       setCategories(cats);
       setCategoryAverages(avgs);
       setTotalAvg(total);
