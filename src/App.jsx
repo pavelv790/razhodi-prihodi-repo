@@ -1603,31 +1603,32 @@ const App = () => {
     // Продължи с въпросите за останалите профили
     await askRestoreQuestions(pendingRemainingProfiles, pendingBackup);
   };
-  // Категория, която се различава от съществуваща само по главни/малки букви, приема съществуващото
-  // изписване — и в списъка, и в транзакциите (одит 2026-10, 1А-16)
-  const handleMergeImport = (transactions, backupExpenseCategories, backupIncomeCategories) => {
-    const expense = linkCategories(expenseCategories, backupExpenseCategories);
-    const income = linkCategories(incomeCategories, backupIncomeCategories);
-    addTransactions(applyCategorySpelling(transactions, { expense: expense.resolve, income: income.resolve }));
-    addCategoriesFromImport("expense", expense.added);
-    addCategoriesFromImport("income", income.added);
-  };
-  // „Копирай от друг профил“: освен транзакциите добавя и категориите, които активният профил няма
-  // (по тип, без значение на главни/малки букви, както „Обедини“) — иначе транзакциите са извън списъка,
-  // а Excel отчетът и формите ги пропускат (одит 2026-10, 5-6, 1А-16). Връща добавените категории за
-  // реда в „Готово“.
-  const handleCopyTransactions = (copiedTransactions) => {
+  // Внесени транзакции (от копие на друг профил или директно от друг профил): категориите, които
+  // активният профил няма, се добавят — само тези на внесените транзакции, по тип, без значение на
+  // главни/малки букви; категория, която се различава само по главни/малки букви, приема съществуващото
+  // изписване — и в списъка, и в транзакциите (одит 2026-10, 1А-16, 5-6, 5-13). Иначе транзакциите са
+  // извън списъка, а Excel отчетът и формите ги пропускат. Връща транзакциите с поправеното изписване и
+  // добавените категории (за реда в „Готово“ на „Копирай“).
+  const addMissingCategoriesOf = (incomingTransactions) => {
     const addedCategories = [];
     const resolvers = {};
     [["expense", expenseCategories], ["income", incomeCategories]].forEach(([type, listed]) => {
-      const { added, resolve } = linkCategories(listed, copiedTransactions.filter((t) => t.type === type).map((t) => t.category));
+      const { added, resolve } = linkCategories(listed, incomingTransactions.filter((t) => t.type === type).map((t) => t.category));
       resolvers[type] = resolve;
       const missing = [...added].sort((a, b) => a.localeCompare(b, "bg"));
       if (missing.length === 0) return;
       addCategoriesFromImport(type, missing);
       missing.forEach((name) => addedCategories.push({ name, type }));
     });
-    addTransactions(applyCategorySpelling(copiedTransactions, resolvers));
+    return { transactions: applyCategorySpelling(incomingTransactions, resolvers), addedCategories };
+  };
+  const handleMergeImport = (importedTransactions) => {
+    addTransactions(addMissingCategoriesOf(importedTransactions).transactions);
+  };
+  // „Копирай от друг профил“ връща добавените категории за реда в „Готово“ (одит 2026-10, 5-6)
+  const handleCopyTransactions = (copiedTransactions) => {
+    const { transactions: withSpelling, addedCategories } = addMissingCategoriesOf(copiedTransactions);
+    addTransactions(withSpelling);
     return addedCategories;
   };
   // Всяко четене минава през runTx; грешка хвърля BACKUP_READ_ERROR, вместо тихо да сложи празен

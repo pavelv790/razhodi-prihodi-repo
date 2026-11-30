@@ -1,6 +1,6 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { X, Upload, ChevronDown, Search, Calendar } from "lucide-react";
-import { importBackup } from "../utils/backup";
+import { importBackup, validateAndMigrateBackup } from "../utils/backup";
 import { parseDate } from "../utils/formatters";
 import { copyWithNewIds } from "../hooks/useTransactions";
 import { sameCategory } from "../utils/categoryMatch";
@@ -108,6 +108,11 @@ const CategoryDropdown = ({ label, color, categories, selected, selectedCategori
   );
 };
 
+// Имената на категориите на транзакциите от даден тип, без повторения, по азбучен ред
+const categoriesOfType = (txs, type) => [...new Set(
+  txs.filter((t) => t.type === type && typeof t.category === "string" && t.category.trim()).map((t) => t.category),
+)].sort((a, b) => a.localeCompare(b, "bg"));
+
 const MergeProfileModal = ({ onClose, onMerge, activeProfile, existingTransactions }) => {
   const fileRef = useRef(null);
   const [backupData, setBackupData] = useState(null);
@@ -125,23 +130,43 @@ const MergeProfileModal = ({ onClose, onMerge, activeProfile, existingTransactio
     const file = e.target.files[0];
     if (!file) return;
     try {
-      const data = await importBackup(file);
+      // Същата проверка като при възстановяване: файл без транзакции/категории (друг .json) не бива
+      // да срива приложението; старо копие без профили получава профил „По подразбиране“ (одит 2026-10, 5-13б)
+      const data = validateAndMigrateBackup(await importBackup(file));
       setBackupData(data);
       // Избираме активния профил от резервното копие по подразбиране
-      const defaultId = data.activeProfileId || (data.profiles?.[0]?.id ?? null);
+      const defaultId = data.profiles.some((p) => p.id === data.activeProfileId)
+        ? data.activeProfileId
+        : data.profiles[0].id;
       setSelectedProfileId(defaultId);
+      // Отметките и списъците с дубликати от предишния файл не важат за новия (5-14)
+      setSelectedCategories([]);
+      setDuplicates([]);
+      setUniqueTransactions([]);
+      setSelectedDuplicates([]);
       setStep(2);
       setError("");
     } catch (err) {
-      setError(err.message);
+      // Текстовете на проверката говорят за възстановяване — тук то не е започвало
+      setError(err.message.replace(" Възстановяването не започна.", ""));
     }
   };
 
-  // Категориите на избрания профил от резервното копие — per-profile ако има, иначе стар формат
-  const backupExpenseCategories = backupData?.profileCategories?.[selectedProfileId]?.expense
-    || backupData?.expenseCategories || [];
-  const backupIncomeCategories = backupData?.profileCategories?.[selectedProfileId]?.income
-    || backupData?.incomeCategories || [];
+  // Смяна на профила от копието: отметнатите категории са на предния профил (одит 2026-10, 5-14)
+  const handleSelectProfile = (id) => {
+    if (id === selectedProfileId) return;
+    setSelectedProfileId(id);
+    setSelectedCategories([]);
+  };
+
+  // Транзакциите на избрания профил от копието и категориите, които наистина имат — не списъкът от
+  // копието: за профил без запис там се показваха категориите на друг профил (одит 2026-10, 5-13)
+  const sourceTxs = useMemo(
+    () => (backupData ? backupData.transactions.filter((t) => t.profileId === selectedProfileId) : []),
+    [backupData, selectedProfileId],
+  );
+  const backupExpenseCategories = useMemo(() => categoriesOfType(sourceTxs, "expense"), [sourceTxs]);
+  const backupIncomeCategories = useMemo(() => categoriesOfType(sourceTxs, "income"), [sourceTxs]);
 
   const selectedExpenses = selectedCategories.filter((k) => k.endsWith("::expense"));
   const selectedIncomes = selectedCategories.filter((k) => k.endsWith("::income"));
@@ -180,14 +205,7 @@ const MergeProfileModal = ({ onClose, onMerge, activeProfile, existingTransactio
 
   const getFilteredTransactions = () => {
     if (!backupData) return [];
-    let txs;
-    if (!backupData.profiles || backupData.profiles.length === 0) {
-      // Старо резервно копие без профили — взимаме всички транзакции
-      txs = backupData.transactions;
-    } else {
-      // Ново резервно копие — взимаме само транзакциите на избрания профил
-      txs = backupData.transactions.filter((t) => t.profileId === selectedProfileId);
-    }
+    const txs = sourceTxs;
     return txs.filter((t) => {
       const date = parseDate(t.date);
       if (fromDate) {
@@ -232,7 +250,7 @@ const MergeProfileModal = ({ onClose, onMerge, activeProfile, existingTransactio
       setSelectedDuplicates([]);
       setStep(3);
     } else {
-      onMerge(copyWithNewIds(txs),backupExpenseCategories, backupIncomeCategories);
+      onMerge(copyWithNewIds(txs));
       onClose();
     }
   };
@@ -243,7 +261,7 @@ const MergeProfileModal = ({ onClose, onMerge, activeProfile, existingTransactio
       ...duplicates.filter((t) => selectedDuplicates.includes(t.id)),
     ]);
     if (toImport.length === 0) { setError("Няма избрани транзакции за импорт."); setStep(2); return; }
-    onMerge(toImport, backupExpenseCategories, backupIncomeCategories);
+    onMerge(toImport);
     onClose();
   };
 
@@ -300,7 +318,7 @@ const MergeProfileModal = ({ onClose, onMerge, activeProfile, existingTransactio
                     {backupData.profiles.map((p) => (
                       <button
                         key={p.id}
-                        onClick={() => setSelectedProfileId(p.id)}
+                        onClick={() => handleSelectProfile(p.id)}
                         className={`flex items-center justify-between px-3 py-2 rounded-xl text-sm border transition ${
                           selectedProfileId === p.id
                             ? "border-blue-300 bg-blue-100 text-blue-700 font-medium"
