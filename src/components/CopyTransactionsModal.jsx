@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { X, Copy, ChevronDown, Search, Calendar } from "lucide-react";
-import { openDB } from "../utils/db";
+import { runTx, reportDBError } from "../utils/db";
 import { copyWithNewIds } from "../hooks/useTransactions";
 import { splitDuplicates } from "../utils/duplicates";
 import { parseDate, getFirstDayOfMonth, getLastDayOfMonth } from "../utils/formatters";
@@ -106,26 +106,37 @@ const CategoryDropdown = ({ label, color, categories, selected, selectedCategori
   );
 };
 
-const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, onClose, onAdd }) => {
+const NO_TRANSACTIONS = [];
+
+// existingTransactions — транзакциите на активния профил от паметта (там са и още незаписаните); existingReady —
+// дали са заредени за него. Така дубликатите се търсят в актуалните данни, без второ четене на базата.
+const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, existingTransactions, existingReady, onClose, onAdd }) => {
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [sourceTxs, setSourceTxs] = useState([]);
-  const [filtered, setFiltered] = useState([]);
+  // Прочетените транзакции на профила-източник. key е „профил#опит“, за който са прочетени: отговор за друг
+  // профил, избран междувременно, не се ползва (одит 2026-10, 5-17); failed — четенето се е провалило (7-08)
+  const [source, setSource] = useState({ key: "", txs: NO_TRANSACTIONS, failed: false });
+  const [reloadKey, setReloadKey] = useState(0);
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [duplicates, setDuplicates] = useState([]);
   const [unique, setUnique] = useState([]);
   const [selectedDuplicates, setSelectedDuplicates] = useState([]);
   const [step, setStep] = useState("select"); // "select" | "duplicates" | "done"
-  const [activeTransactions, setActiveTransactions] = useState([]);
   // Категориите, които копирането е добавило на активния профил — { name, type }
   const [addedCategories, setAddedCategories] = useState([]);
 
   const otherProfiles = profiles.filter((p) => p.id !== activeProfileId);
 
+  const sourceKey = `${selectedProfileId}#${reloadKey}`;
+  const sourceCurrent = source.key === sourceKey;
+  const sourceLoading = Boolean(selectedProfileId) && !sourceCurrent;
+  const sourceFailed = sourceCurrent && source.failed;
+  const sourceTxs = sourceCurrent && !source.failed ? source.txs : NO_TRANSACTIONS;
+
   // Уникални категории от транзакциите на избрания профил
-  const expenseCategories = [...new Set(sourceTxs.filter((t) => t.type === "expense").map((t) => t.category))].sort();
-  const incomeCategories = [...new Set(sourceTxs.filter((t) => t.type === "income").map((t) => t.category))].sort();
+  const expenseCategories = useMemo(() => [...new Set(sourceTxs.filter((t) => t.type === "expense").map((t) => t.category))].sort(), [sourceTxs]);
+  const incomeCategories = useMemo(() => [...new Set(sourceTxs.filter((t) => t.type === "income").map((t) => t.category))].sort(), [sourceTxs]);
 
   const selectedExpenses = selectedCategories.filter((k) => k.endsWith("::expense"));
   const selectedIncomes = selectedCategories.filter((k) => k.endsWith("::income"));
@@ -137,36 +148,34 @@ const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, o
     );
   };
 
-  // Зареди транзакциите на избрания профил
-  useEffect(() => {
-    if (!selectedProfileId) { setSourceTxs([]); setSelectedCategories([]); return; }
-    (async () => {
-      const db = await openDB();
-      const all = await new Promise((resolve) => {
-        const tx = db.transaction("transactions", "readonly");
-        const req = tx.objectStore("transactions").getAll();
-        req.onsuccess = () => resolve(req.result || []);
-      });
-      setSourceTxs(all.filter((t) => t.profileId === selectedProfileId));
-      setSelectedCategories([]);
-    })();
-  }, [selectedProfileId]);
+  const handleSelectProfile = (id) => {
+    if (id === selectedProfileId) return;
+    setSelectedProfileId(id);
+    setSelectedCategories([]);
+  };
 
-  // Зареди транзакциите на активния профил (за проверка на дубликати)
+  // Зареди транзакциите на избрания профил. Четенето минава през runTx (грешка → съобщение в прозореца, не
+  // „0 транзакции“ — 7-08), а отговорът за вече сменен профил се пренебрегва (5-17).
   useEffect(() => {
-    (async () => {
-      const db = await openDB();
-      const all = await new Promise((resolve) => {
-        const tx = db.transaction("transactions", "readonly");
-        const req = tx.objectStore("transactions").getAll();
-        req.onsuccess = () => resolve(req.result || []);
+    if (!selectedProfileId) return;
+    let cancelled = false;
+    const key = `${selectedProfileId}#${reloadKey}`;
+    runTx("transactions", "readonly", (store) => store.getAll())
+      .then((all) => {
+        if (cancelled) return;
+        setSource({ key, txs: (all || []).filter((t) => t.profileId === selectedProfileId), failed: false });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        reportDBError();
+        console.error("Грешка при четене на транзакциите на профила-източник", err);
+        setSource({ key, txs: NO_TRANSACTIONS, failed: true });
       });
-      setActiveTransactions(all.filter((t) => t.profileId === activeProfileId));
-    })();
-  }, [activeProfileId]);
+    return () => { cancelled = true; };
+  }, [selectedProfileId, reloadKey]);
 
   // Филтрирай по период и категории
-  useEffect(() => {
+  const filtered = useMemo(() => {
     let result = sourceTxs;
     if (fromDate) {
       const from = parseDate(fromDate);
@@ -184,7 +193,7 @@ const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, o
         })
       );
     }
-    setFiltered(result);
+    return result;
   }, [sourceTxs, fromDate, toDate, selectedCategories]);
 
   const handleThisMonth = () => {
@@ -213,9 +222,9 @@ const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, o
   };
 
   const handleCopy = () => {
-    if (filtered.length === 0) return;
+    if (filtered.length === 0 || sourceLoading || !existingReady) return;
 
-    const { duplicates: dupes, unique: uniq } = splitDuplicates(activeTransactions, filtered);
+    const { duplicates: dupes, unique: uniq } = splitDuplicates(existingTransactions, filtered);
 
     if (dupes.length > 0) {
       setDuplicates(dupes);
@@ -264,7 +273,7 @@ const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, o
                 {otherProfiles.map((p) => (
                   <button
                     key={p.id}
-                    onClick={() => setSelectedProfileId(p.id)}
+                    onClick={() => handleSelectProfile(p.id)}
                     className={`flex items-center px-3 py-2 rounded-xl text-sm border transition ${
                       selectedProfileId === p.id
                         ? "border-blue-300 bg-blue-100 text-blue-700 font-medium"
@@ -336,16 +345,28 @@ const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, o
                 </div>
 
                 {/* Брой намерени */}
-                <div className="bg-white rounded-xl px-3 py-2 border border-gray-200 text-sm text-gray-600">
-                  Намерени транзакции: <strong>{filtered.length}</strong>
-                </div>
+                {sourceFailed ? (
+                  <div className="bg-red-50 rounded-xl px-3 py-2 text-xs text-red-600 space-y-2">
+                    <p>Транзакциите на този профил не се заредиха. Данните не са променени — опитайте пак.</p>
+                    <button
+                      onClick={() => setReloadKey((k) => k + 1)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-red-100 text-red-700 hover:bg-red-200 transition"
+                    >
+                      Опитай пак
+                    </button>
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-xl px-3 py-2 border border-gray-200 text-sm text-gray-600">
+                    {sourceLoading ? "Зареждане на транзакциите…" : <>Намерени транзакции: <strong>{filtered.length}</strong></>}
+                  </div>
+                )}
 
                 <button
                   onClick={handleCopy}
-                  disabled={filtered.length === 0}
+                  disabled={filtered.length === 0 || sourceLoading || !existingReady}
                   className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  Напред {filtered.length > 0 ? `(${filtered.length})` : ""}
+                  Напред {filtered.length > 0 && !sourceLoading ? `(${filtered.length})` : ""}
                 </button>
               </>
             )}

@@ -3699,6 +3699,8 @@ const App = () => {
           profiles={profiles}
           activeProfileId={activeProfileId}
           activeProfileName={activeProfile?.name}
+          existingTransactions={transactions}
+          existingReady={transactionsLoaded}
           onClose={() => setShowCopyModal(false)}
           onAdd={handleCopyTransactions}
         />
