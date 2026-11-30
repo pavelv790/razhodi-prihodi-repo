@@ -79,7 +79,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm">
+      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
 
         {/* Header */}
         <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -115,7 +115,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                     className="w-full px-3 py-1.5 rounded-lg border border-gray-200 text-sm focus:outline-none focus:border-blue-400"
                     placeholder="Ново име..."
                   />
-                  {editError && <p className="text-xs text-red-500">{editError}</p>}
+                  {editError && <p className="text-xs text-red-500 break-words">{editError}</p>}
                   <p className="text-xs text-orange-500 bg-orange-50 rounded-lg px-2 py-1.5">
                     ⚠️ Преименуването няма да засегне съществуващите облачни копия. Старите файлове ще останат в Google Drive / Supabase под предишното име. Препоръчваме: направете ново качване след преименуването, за да се създадат копия с новото име, и изтрийте ръчно старите файлове от Google Drive/Supabase, за да не се трупат ненужни копия.
                   </p>
@@ -130,8 +130,8 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                 </div>
               ) : confirmDeleteId === p.id ? (
                 <div className="px-3 py-2 space-y-2">
-                  <p className="text-xs text-red-600 font-medium">⚠️ Изтриване на „{p.name}"? Всички транзакции на този профил ще бъдат изтрити!</p>
-                  {deleteError && <p className="text-xs text-red-500">{deleteError}</p>}
+                  <p className="text-xs text-red-600 font-medium break-words">⚠️ Изтриване на „{p.name}"? Всички транзакции на този профил ще бъдат изтрити!</p>
+                  {deleteError && <p className="text-xs text-red-500 break-words">{deleteError}</p>}
                   <div className="flex gap-2">
                     <button onClick={() => handleDelete(p)} disabled={deleting} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition disabled:opacity-50">
                       <Trash2 className="w-3 h-3" /> {deleting ? "Изтриване…" : deleteError ? "Опитай пак" : "Да, изтрий"}
@@ -142,13 +142,13 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between px-3 py-2.5">
-                  <button onClick={() => handleSwitch(p.id)} className="flex items-center gap-2 flex-1 text-left">
-                    <User className={`w-4 h-4 ${p.id === activeProfileId ? "text-blue-500" : "text-gray-400"}`} />
-                    <span className={`text-sm font-medium ${p.id === activeProfileId ? "text-blue-700" : "text-gray-700"}`}>{p.name}</span>
-                    {p.id === activeProfileId && <span className="text-xs text-blue-500 bg-blue-100 px-2 py-0.5 rounded-full">активен</span>}
+                <div className="flex items-center justify-between gap-1 px-3 py-2.5">
+                  <button onClick={() => handleSwitch(p.id)} title={p.name} className="flex items-center gap-2 flex-1 min-w-0 text-left">
+                    <User className={`w-4 h-4 shrink-0 ${p.id === activeProfileId ? "text-blue-500" : "text-gray-400"}`} />
+                    <span className={`text-sm font-medium truncate ${p.id === activeProfileId ? "text-blue-700" : "text-gray-700"}`}>{p.name}</span>
+                    {p.id === activeProfileId && <span className="text-xs text-blue-500 bg-blue-100 px-2 py-0.5 rounded-full shrink-0">активен</span>}
                   </button>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button onClick={() => { setEditingId(p.id); setEditName(p.name); setEditError(""); }} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 transition">
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
@@ -176,7 +176,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-blue-400"
                 placeholder="Име на новия профил..."
               />
-              {createError && <p className="text-xs text-red-500">{createError}</p>}
+              {createError && <p className="text-xs text-red-500 break-words">{createError}</p>}
               <div className="flex gap-2">
                 <button onClick={handleCreate} disabled={saving} className="flex items-center gap-1 px-4 py-2 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition disabled:opacity-50">
                   <Check className="w-4 h-4" /> {saving ? "Създаване…" : "Създай"}
@@ -191,7 +191,8 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
               <button onClick={() => setShowCreate(true)} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-green-50 text-green-600 hover:bg-green-100 transition">
                 <Plus className="w-4 h-4" /> Създай нов профил
               </button>
-              {/* Без профил няма къде да се внесат данни — импорт и копиране са след първия профил (одит 2026-10, 7-05, 6-15) */}
+              {/* Без профил няма къде да се внесат данни — импорт и копиране са след първия профил (одит 2026-10, 7-05, 6-15);
+                  копиране има смисъл само при поне два профила — иначе списъкът „От кой профил“ е празен (7-05б) */}
               {profiles.length === 0 ? (
                 <p className="text-xs text-gray-500 text-center px-2">
                   След като създадете профил, можете да импортирате данни от резервно копие или да копирате транзакции от друг профил.
@@ -201,9 +202,15 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                   <button onClick={() => { onClose(); onOpenMerge(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-50 text-blue-600 hover:bg-blue-100 transition">
                     <Download className="w-4 h-4" /> Импортирай данни от резервно копие от друг профил
                   </button>
-                  <button onClick={() => { onClose(); onOpenCopy(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-purple-50 text-purple-600 hover:bg-purple-100 transition">
-                    <Copy className="w-4 h-4" /> Копирай транзакции от друг профил
-                  </button>
+                  {profiles.length > 1 ? (
+                    <button onClick={() => { onClose(); onOpenCopy(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-purple-50 text-purple-600 hover:bg-purple-100 transition">
+                      <Copy className="w-4 h-4" /> Копирай транзакции от друг профил
+                    </button>
+                  ) : (
+                    <p className="text-xs text-gray-500 text-center px-2">
+                      Копирането на транзакции от друг профил е възможно, когато имате поне два профила.
+                    </p>
+                  )}
                 </>
               )}
             </div>
