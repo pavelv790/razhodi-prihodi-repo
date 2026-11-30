@@ -39,6 +39,7 @@ import { requestPersistentStorage, getStorageUsage, formatBytes, STORAGE_WARN_RA
 import { registerSW } from "virtual:pwa-register";
 import { getTodayString, parseDate } from "./utils/formatters";
 import { linkCategories, applyCategorySpelling, sameCategory } from "./utils/categoryMatch";
+import { splitDuplicates } from "./utils/duplicates";
 
 // „Месечна проверка“ при отваряне — какво е показано (localStorage, по профил):
 // MONTHLY_CHECK_SHOWN_KEY → { [profileId]: "ДД/ММ/ГГГГ" } — денят, в който е показан прозорецът
@@ -1544,8 +1545,9 @@ const App = () => {
   };
   // Категориите на профила: „Замести“ / нов профил — от копието, ако ги има там, иначе остават
   // локалните (нов профил — подразбиращите се); „Обедини“ — локалните + от копието. Добавят се и
-  // категориите на транзакциите и повтарящите се на профила в копието, които липсват в списъка (2А-02)
-  const restoreProfileCategories = async (bp, choice, backupData) => {
+  // категориите на транзакциите и повтарящите се на профила в копието, които липсват в списъка (2А-02).
+  // Само изчислява — записът е в saveRestoredCategories; списъкът е нужен преди записа на транзакциите (1А-16б)
+  const restoredCategoryLists = async (bp, choice, backupData) => {
     const fromBackup = backupProfileSettings(backupData, bp.id).categories;
     let expense;
     let income;
@@ -1563,12 +1565,29 @@ const App = () => {
         income = [...income, ...fromBackup.income];
       }
     }
-    ({ expense, income } = withUsedCategories(expense, income, backupData, bp.id));
+    return withUsedCategories(expense, income, backupData, bp.id);
+  };
+  const saveRestoredCategories = async (bp, { expense, income }) => {
     ensureSaved(await saveCategoriesDirectly(bp.id, expense, income));
     if (bp.id === activeProfileId) {
       setExpenseCategoriesFromBackup(expense);
       setIncomeCategoriesFromBackup(income);
     }
+  };
+  // Транзакциите, повтарящите се и запазените филтри от копието приемат изписването на категорията от
+  // списъка на профила („наем“ при списък „Наем“ → „Наем“) — списъкът е без значение на главни/малки букви
+  // (uniqueCategories), иначе те остават извън него: филтърът и лимитът не ги броят (одит 2026-10, 1А-16б)
+  const categorySpeller = ({ expense, income }) => {
+    const resolvers = { expense: linkCategories(expense, []).resolve, income: linkCategories(income, []).resolve };
+    const spellKey = (key) => {
+      if (typeof key !== "string") return key;
+      const [name, type] = key.split("::");
+      return resolvers[type] && name ? `${resolvers[type](name)}::${type}` : key;
+    };
+    return {
+      items: (list) => applyCategorySpelling(list, resolvers),
+      filters: (list) => list.map((f) => (Array.isArray(f.categories) ? { ...f, categories: f.categories.map(spellKey) } : f)),
+    };
   };
   // Валутата и лимитите на профила от копието; ако ги няма там — не се пипат (2А-02)
   const restoreProfileCurrencyAndBudgets = async (bp, backupData) => {
@@ -1594,19 +1613,21 @@ const App = () => {
     for (const bp of pendingNewProfilesRef.current) {
       restoreCurrentProfileRef.current = bp.name;
       ensureSaved(await addOrUpdateProfile(bp));
+      const lists = await restoredCategoryLists(bp, "backup", backupData);
+      const spell = categorySpeller(lists);
       // Транзакции
-      ensureSaved(await replaceAllTransactions(restoreBackupTxs(backupData, bp.id), bp.id));
+      ensureSaved(await replaceAllTransactions(spell.items(restoreBackupTxs(backupData, bp.id)), bp.id));
       // Категории, валута, бюджети
-      await restoreProfileCategories(bp, "backup", backupData);
+      await saveRestoredCategories(bp, lists);
       await restoreProfileCurrencyAndBudgets(bp, backupData);
       // Филтри
       if (backupData.savedFilters) {
-        const profileFilters = backupData.savedFilters.filter((f) => f.profileId === bp.id);
+        const profileFilters = spell.filters(backupData.savedFilters.filter((f) => f.profileId === bp.id));
         ensureSaved(await restoreFilters(await withFreeIds("saved_filters", bp.id, profileFilters, ""), bp.id));
       }
       // Повтарящи се
       if (backupData.recurringItems) {
-        const profileRecurring = backupData.recurringItems.filter((r) => r.profileId === bp.id);
+        const profileRecurring = spell.items(backupData.recurringItems.filter((r) => r.profileId === bp.id));
         ensureSaved(await restoreRecurring(await withFreeIds("recurring", bp.id, profileRecurring, "recurring_"), bp.id));
       }
       // Правила на „Месечна проверка“
@@ -2059,12 +2080,13 @@ const App = () => {
       alert(err.message);
     }
   };
-  const finishRestoreForProfile = async (bp, choice, backupData) => {
-    await restoreProfileCategories(bp, choice, backupData);
+  // lists — списъкът с категории (restoredCategoryLists), spell — изписването от него (1А-16б)
+  const finishRestoreForProfile = async (bp, choice, backupData, lists, spell) => {
+    await saveRestoredCategories(bp, lists);
     if (choice === "backup") await restoreProfileCurrencyAndBudgets(bp, backupData);
 
     if (backupData.savedFilters) {
-      let filters = backupData.savedFilters.filter((f) => f.profileId === bp.id);
+      let filters = spell.filters(backupData.savedFilters.filter((f) => f.profileId === bp.id));
       if (choice === "merge") filters = mergeByIdAndKey(await getProfileRecords("saved_filters", bp.id), filters, filterKey);
       filters = await withFreeIds("saved_filters", bp.id, filters, "");
       ensureSaved(await restoreFilters(filters, bp.id));
@@ -2072,7 +2094,7 @@ const App = () => {
     }
     const notes = [];
     if (backupData.recurringItems) {
-      let items = backupData.recurringItems.filter((r) => r.profileId === bp.id);
+      let items = spell.items(backupData.recurringItems.filter((r) => r.profileId === bp.id));
       if (choice === "merge") {
         const merged = mergeRecurring(await getProfileRecords("recurring", bp.id), items);
         items = merged.items;
@@ -2102,16 +2124,9 @@ const App = () => {
 
       const localTxsForProfile = await getProfileRecords("transactions", bp.id);
       const backupTxs = restoreBackupTxs(backupData, bp.id);
-      const dupes = backupTxs.filter((bt) =>
-        localTxsForProfile.some(
-          (e) =>
-            e.date === bt.date &&
-            e.category === bt.category &&
-            e.type === bt.type &&
-            Math.abs(Number(e.amount) - Number(bt.amount)) < 0.01
-        )
-      );
-      const unique = backupTxs.filter((bt) => !dupes.includes(bt));
+      // Категорията — без значение на главни/малки букви: „наем“ от копието е вероятен дубликат на „Наем“
+      // (след записа и двете са „Наем“ — 1А-16б)
+      const { duplicates: dupes, unique } = splitDuplicates(localTxsForProfile, backupTxs);
       if (dupes.length > 0) {
         setRestoreUniqueTransactions(unique);
         setRestoreDuplicates(dupes);
@@ -2146,8 +2161,10 @@ const App = () => {
       }
 
       restoreCurrentProfileRef.current = bp.name;
+      const lists = await restoredCategoryLists(bp, choice, backupData);
+      const spell = categorySpeller(lists);
       if (choice === "merge") {
-        const toAdd = restoreMergePlanRef.current[bp.id] || [];
+        const toAdd = spell.items(restoreMergePlanRef.current[bp.id] || []);
         if (toAdd.length > 0) {
           const existingTxs = bp.id === activeProfileId
             ? transactions
@@ -2155,9 +2172,9 @@ const App = () => {
           ensureSaved(await replaceAllTransactions([...existingTxs, ...toAdd], bp.id));
         }
       } else {
-        ensureSaved(await replaceAllTransactions(restoreBackupTxs(backupData, bp.id), bp.id));
+        ensureSaved(await replaceAllTransactions(spell.items(restoreBackupTxs(backupData, bp.id)), bp.id));
       }
-      const notes = await finishRestoreForProfile(bp, choice, backupData);
+      const notes = await finishRestoreForProfile(bp, choice, backupData, lists, spell);
       ensureSaved(await addOrUpdateProfile(bp));
       completedRestoreProfilesRef.current.push({ id: bp.id, name: bp.name, choice, notes });
       restoreCurrentProfileRef.current = null;
@@ -2216,22 +2233,24 @@ const App = () => {
         settings.categories ? settings.categories.income : local.categories.income,
         backupData, bp.id,
       );
+      // Копието — с изписването, с което ще бъде записано (1А-16б)
+      const spell = categorySpeller(restoredCategories);
       const entry = {
         id: bp.id,
         name: bp.name,
-        transactions: diffTransactions(local.transactions, (backupData.transactions || []).filter((t) => t.profileId === bp.id)),
+        transactions: diffTransactions(local.transactions, spell.items((backupData.transactions || []).filter((t) => t.profileId === bp.id))),
         categories: diffCategories(local.categories, restoredCategories),
         budgets: settings.budgets ? diffBudgets(local.budgets, settings.budgets) : [],
         currency: settings.currency ? diffCurrency(local.currency, validCurrency(settings.currency.currency, settings.currency.rate)) : null,
         recurring: diffRecords(
           local.recurring,
-          (backupData.recurringItems || []).filter((r) => r.profileId === bp.id),
+          spell.items((backupData.recurringItems || []).filter((r) => r.profileId === bp.id)),
           recurringKey,
           ["type", "category", "amount", "variableAmount", "description", "startDate", "endDate", "period", "customDays", "lastAdded"],
         ),
         filters: diffRecords(
           local.filters,
-          (backupData.savedFilters || []).filter((f) => f.profileId === bp.id),
+          spell.filters((backupData.savedFilters || []).filter((f) => f.profileId === bp.id)),
           filterKey,
           ["name", "fromDate", "toDate", "categories", "description"],
         ),
