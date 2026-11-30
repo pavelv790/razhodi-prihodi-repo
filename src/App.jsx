@@ -371,6 +371,10 @@ const App = () => {
   // (pendingCheckDay) и повтарящите се, които са били чакащи. Ефектът не ги предлага отново до нов ден
   // или до нова повтаряща се с чакаща дата; не се пази — презареждането го изчиства
   const [pendingSnoozed, setPendingSnoozed] = useState({});
+  // Брояч „провери чакащите наново“: модалът с чакащите на вече неактивен профил се затваря, без да
+  // се промени нещо, от което зависи ефектът — без него чакащите на новия профил излизаха чак при
+  // следваща промяна или в нов ден (одит 2026-10, 1Б-03в)
+  const [pendingRecheck, setPendingRecheck] = useState(0);
   // „Месечна проверка“ при отваряне: { profileId, year, month } на отворения прозорец или null
   const [monthlyPrompt, setMonthlyPrompt] = useState(null);
   // Кратко зелено съобщение „<месец>: всичко е въведено ✓“
@@ -403,7 +407,7 @@ const App = () => {
       setPendingRecurring(pending);
       setShowPendingModal(true);
     }
-  }, [activeProfileId, recurringLoaded, recurringItems, pendingCheckDay, otherModalOpen, weeklyBackupVisible, pendingSnoozed]);
+  }, [activeProfileId, recurringLoaded, recurringItems, pendingCheckDay, otherModalOpen, weeklyBackupVisible, pendingSnoozed, pendingRecheck]);
 
   // „Месечна проверка“ при отваряне — предходният календарен месец спрямо деня на проверката
   // (pendingCheckDay, т.е. и при нов ден без презареждане). Само правилата, създадени до този месец, и
@@ -1386,6 +1390,7 @@ const App = () => {
     if (pendingRecurring.some((p) => p.profileId !== activeProfileId)) {
       setShowPendingModal(false);
       setPendingRecurring([]);
+      setPendingRecheck((n) => n + 1); // чакащите на отворения профил — веднага (1Б-03в)
       return;
     }
     pendingConfirmBusyRef.current = true;
