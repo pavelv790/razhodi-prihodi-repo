@@ -9,6 +9,8 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
   const [editName, setEditName] = useState("");
   const [editError, setEditError] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   // Докато тече записът на профил (създаване/преименуване), бутоните са заключени (одит 2026-10, 1А-13)
   const [saving, setSaving] = useState(false);
@@ -50,6 +52,24 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
     setEditingId(null);
     setEditName("");
     setEditError("");
+  };
+
+  // Изтриването чака записа: при успех потвърждението се затваря, при провал остава със съобщение —
+  // нищо не е изтрито (всичко е в една транзакция), одит 2026-10, 1А-12 / 7-09
+  const handleDelete = async (p) => {
+    if (deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    let ok = false;
+    try {
+      ok = await onDelete(p.id);
+    } catch { ok = false; }
+    setDeleting(false);
+    if (!ok) {
+      setDeleteError(`Не е изтрит — опитай пак. Профилът „${p.name}“ и данните му са запазени. Проверете свободното място на устройството.`);
+      return;
+    }
+    setConfirmDeleteId(null);
   };
 
   const handleSwitch = (id) => {
@@ -111,11 +131,12 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
               ) : confirmDeleteId === p.id ? (
                 <div className="px-3 py-2 space-y-2">
                   <p className="text-xs text-red-600 font-medium">⚠️ Изтриване на „{p.name}"? Всички транзакции на този профил ще бъдат изтрити!</p>
+                  {deleteError && <p className="text-xs text-red-500">{deleteError}</p>}
                   <div className="flex gap-2">
-                    <button onClick={() => { onDelete(p.id); setConfirmDeleteId(null); }} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition">
-                      <Trash2 className="w-3 h-3" /> Да, изтрий
+                    <button onClick={() => handleDelete(p)} disabled={deleting} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition disabled:opacity-50">
+                      <Trash2 className="w-3 h-3" /> {deleting ? "Изтриване…" : deleteError ? "Опитай пак" : "Да, изтрий"}
                     </button>
-                    <button onClick={() => setConfirmDeleteId(null)} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition">
+                    <button onClick={() => { setConfirmDeleteId(null); setDeleteError(""); }} disabled={deleting} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition disabled:opacity-50">
                       <X className="w-3 h-3" /> Откажи
                     </button>
                   </div>
@@ -132,7 +153,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
                     {profiles.length > 1 && (
-                      <button onClick={() => setConfirmDeleteId(p.id)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition">
+                      <button onClick={() => { setConfirmDeleteId(p.id); setDeleteError(""); }} className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}

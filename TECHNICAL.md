@@ -179,6 +179,12 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 - `replaceByProfile(storeName, profileId, records)` — заменя записите на един профил
   (празен списък — само ги изтрива) с четене и запис в **една** транзакция, без да пипа
   другите профили (одит 2026-10, 1А-10).
+- `runMultiTx(storeNames, mode, fn)` — същото като `runTx`, но върху няколко store-а в **една**
+  транзакция (`fn(tx)`): всичко или нищо. `runTx` и `runMultiTx` споделят вътрешната `runInTx`.
+- `deleteProfileData(profileId)` — изтрива профила и всичките му данни във всички 9 store-а в **една**
+  транзакция: `categories`, `currency`, `budgets`, `last_filter` и `profiles` — по ключ профила;
+  `transactions`, `recurring`, `monthly_checks`, `saved_filters` — по полето `profileId`. При грешка не е
+  изтрито нищо (одит 2026-10, 1А-12).
 - `onupgradeneeded` създава всички store-ове, ако липсват (без миграции на данни).
 - `req.onblocked` → `alert`, че приложението е отворено в друг таб със стара
   версия.
@@ -278,8 +284,8 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 ## 6. Модели на данни и hooks
 
 Всички hooks са в [`src/hooks/`](src/hooks). Общ шаблон: `load*` при монтиране/смяна
-на профил, `save*` с ефект при промяна на state, експортирани `deleteProfile*`
-функции за каскадно изтриване на профил.
+на профил, `save*` с ефект при промяна на state. Изтриването на профил е едно — `deleteProfileData`
+в `db.js` (по-долу); отделни `deleteProfile*` функции по hooks вече няма.
 
 ### 6.1 `useProfiles()`
 
@@ -291,16 +297,19 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   базата (`saveOne` → `false`), не се добавя и не става активен (1А-13б). `busyRef` не допуска две
   записвания на профил едновременно: второ извикване (двойно натискане на „Създай“) връща `"busy"` —
   иначе се създаваха два профила с едно име, а при една и съща милисекунда и с едно id (1А-13).
-- `switchProfile(id)`, `deleteProfile(id)` (превключва към първия останал или
-  `null`), `renameProfile(id, newName)` (същият формат на отговора и същата защита; при провален запис
+- `switchProfile(id)`, `deleteProfile(id)` (само в паметта — махва профила от списъка и превключва към
+  първия останал или `null`; записът в базата вече е изтрит от `deleteProfileData`), `renameProfile(id, newName)` (същият формат на отговора и същата защита; при провален запис
   името не се сменя),
   `addOrUpdateProfile(profile)` — upsert, ползва се при възстановяване.
 - `activeProfileId` се персистира в `localStorage["active_profile_id"]`.
 - Ако няма профили, `App.jsx` отваря `ProfileModal` без бутон за затваряне.
-- `handleDeleteProfile` (в `App.jsx`) трие транзакциите, повтарящите се, правилата на
-  „Месечна проверка“ (и записите на профила в двата им ключа в localStorage),
-  категориите, филтрите, валутата и бюджетите; грешка в някое от тях спира
-  изтриването на самия профил.
+- `handleDeleteProfile` (в `App.jsx`) вика `deleteProfileData` (`db.js`) — транзакциите, повтарящите се,
+  правилата на „Месечна проверка“, категориите, филтрите, валутата, бюджетите, последния филтър и самият
+  профил се трият в **една** транзакция: всичко или нищо (1А-12). Връща `true`/`false`. Чак при успех се
+  чистят записите на профила в localStorage (двата ключа на „Месечна проверка“ — §5.2 — и чакащата
+  снимка на транзакциите) и профилът се маха от списъка (`deleteProfile`); при провал — `reportDBError()`
+  и `false`, профилът и данните му остават цели. Изтриването на активния профил сменя активния към
+  първия останал, а hooks-овете зареждат наново — нищо не се записва обратно (проверено в браузъра).
 
 ### 6.2 `useTransactions(profileId)`
 
@@ -328,7 +337,7 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   `renameTransactionsCategory(oldName, newName, type)` (записват директно и връщат
   `true`/`false`; ползват се при изтриване/преименуване на категория),
   `replaceAllTransactions(list, overrideProfileId?)` (директен запис, `true`/`false`),
-  `addTransactions(list)`, `deleteAllTransactionsByProfile(id)` (при грешка отхвърля),
+  `addTransactions(list)`, `forgetPendingTransactions(id)` (чисти чакащата снимка в localStorage след изтриване на профил),
   `getFilteredTransactions(filters)`, `getSummary(list)` → `{ income, expense, balance }`.
 - Филтърът в `getFilteredTransactions`: диапазон дати (`parseDate`; транзакция с
   невалидна дата отпада при зададен период), категории като ключове
@@ -350,7 +359,7 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   букви, съществуващото изписване се пази — 1А-16),
   `setExpenseCategoriesFromBackup`, `setIncomeCategoriesFromBackup`.
 - Експортирани модулни функции: `saveToDB(profileId, expense, income)` (алиас
-  `saveCategoriesDirectly` в `App.jsx`), `deleteProfileCategories(profileId)`.
+  `saveCategoriesDirectly` в `App.jsx`).
 
 ### 6.4 `useBudgets(profileId)`
 
@@ -382,7 +391,7 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   `renameCategoryKey(oldKey, newKey)` и `removeCategoryKey(key)` (при преименуване/
   изтриване на категория — в една транзакция; филтър, в който не остава нищо, се
   изтрива), `setSavedFilters` (директен сетер, ползва се при merge възстановяване).
-- Експортирано: `deleteProfileSavedFilters(profileId)`, `isEmptyFilter(f)`.
+- Експортирано: `isEmptyFilter(f)`.
 
 ### 6.7 `useRecurring(profileId)`
 
@@ -420,7 +429,7 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
   сменя само при успешен запис), `renameCategory(type, oldName, newName)`,
   `markAsAdded(datesById)` (всички в една транзакция; чете записите от базата и
   маркира записа на профила, за който е бил чакащият — 1А-02, 7-04),
-  `deleteAllByProfile(id)`, `restoreRecurring(items, targetProfileId?)`.
+  `restoreRecurring(items, targetProfileId?)`.
 - В `App.jsx` ефект следи за чакащи само със списъка на текущия профил и отваря
   `PendingRecurringModal`, когато няма друг блокиращ прозорец (вкл. възстановяване,
   което тече — `restoreInProgress`). Проверява се и при нов ден в отворено приложение
@@ -481,7 +490,6 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 - API: `checks`, `isLoaded`, `addCheck(fields)` (`startMonth` = текущият месец), `editCheck(id, updates)`,
   `deleteCheck(id)`, `setMonthSkipped(id, key, skipped)`,
   `renameCategory(type, oldName, newName, { includeAny })` (всички в една транзакция),
-  `deleteAllByProfile(profileId)` (при грешка хвърля — спира изтриването на профила),
   `restoreChecks(items, targetProfileId)` (заменя правилата на профила; `true`/`false`).
 
 **Компоненти:**
@@ -508,8 +516,8 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 от същия тип винаги, „Без значение“ — само ако другият тип няма категория със същото име (иначе
 остават към нея; `CategoryManager` показва бележка). Преименуването е част `checks` в
 `applyCategoryRename` (с „Опитай пак“ при провал). При изтриване на категория правилата остават с
-„Категорията вече не съществува“. `handleDeleteProfile` трие правилата на профила и записите му в
-двата ключа от §5.2. „Изтрий всички данни“ не трие правилата.
+„Категорията вече не съществува“. `handleDeleteProfile` трие правилата на профила (в общата транзакция на `deleteProfileData`) и записите
+му в двата ключа от §5.2. „Изтрий всички данни“ не трие правилата.
 
 **Резервни копия (формат 1.7, §5.3):**
 
@@ -1265,6 +1273,11 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 - При преименуване — предупреждение, че облачните копия остават под старото име.
 - „Създай“ и „Запази“ (преименуване) са заключени („Създаване…“/„Запазване…“), докато тече записът;
   провален запис → червено съобщение под полето, профилът/името не се променят (1А-13, 1А-13б).
+- „Да, изтрий“ **чака** `onDelete` (`handleDeleteProfile` → `true`/`false`): докато тече, бутоните са
+  заключени („Изтриване…“); при успех потвърждението се затваря, при провал остава със съобщение „Не е
+  изтрит — опитай пак. Профилът … и данните му са запазени“ и бутон „Опитай пак“ (1А-12, 7-09). Преди
+  `onDelete(p.id); setConfirmDeleteId(null)` не чакаше — прозорецът се затваряше като при успех, а
+  грешката оставаше неовладяна.
 
 ---
 
@@ -1491,7 +1504,7 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 по-долу са номерата на находките. Последен комит преди одита: `c2c62a7`.
 
 **Остава (към 2026-11-30):** В3 (профили, импорт и
-копиране от друг профил — 11 находки); В4 (общо за прозорците и мобилното — 18
+копиране от друг профил — 11 находки, остават В3-7 и 7-09б); В4 (общо за прозорците и мобилното — 18
 находки); остатъци 5-9б, 5-10б, 5-12б, 3-08в, 1Б-03в, 1А-16б, 7-09б; от документите — Д-01
 (§3), Д-19 (§7.9) и Р-24, които зависят от поправки във В3/В4.
 
@@ -1580,6 +1593,11 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 - `c0a1ccb` (1А-13, 1А-13б) — `createProfile`/`renameProfile` връщат `{ ok, reason }`, не допускат две
   записвания наведнъж и не показват профил/име, което не е записано; `ProfileModal` заключва „Създай“/
   „Запази“ докато тече записът и показва „Не е записано — проверете свободното място…“ (§6.1).
+- В3-6 (1А-12, 7-09 за ProfileModal; хешът — със следващия комит) — изтриването на профил е **една**
+  транзакция върху всички 9 store-а (`deleteProfileData`, `runMultiTx` в `db.js`): при провал няма
+  профил с изтрити транзакции, остатъци в бюджетите или необработена грешка; `ProfileModal` чака записа
+  и показва „Не е изтрит — опитай пак“. Махнати са отделните `deleteProfile*`/`deleteAllByProfile`
+  функции по hooks (§6).
 
 **Корекции на по-старите точки в този раздел:**
 - т. 32 и т. 67 — предупреждението в „Изтрий всички данни“: виж 3-03 по-горе.
@@ -1607,10 +1625,10 @@ src/
   hooks/
     useProfiles.js            # профили + активен профил (localStorage)
     useTransactions.js        # транзакции (мулти-профилен store, debounce save)
-    useCategories.js          # категории по профил (+ saveToDB, deleteProfileCategories)
-    useBudgets.js             # бюджетни лимити по профил (+ deleteProfileBudgets)
-    useCurrency.js            # валута/курс по профил (+ deleteProfileCurrency)
-    useSavedFilters.js        # запазени филтри (+ deleteProfileSavedFilters)
+    useCategories.js          # категории по профил (+ saveToDB)
+    useBudgets.js             # бюджетни лимити по профил
+    useCurrency.js            # валута/курс по профил
+    useSavedFilters.js        # запазени филтри
     useRecurring.js           # повтарящи се транзакции + getPendingDates
     useMonthlyChecks.js       # правилата на „Месечна проверка“ по профил (store monthly_checks)
     useGoogleDrive.js         # Google Drive връзка/качване/сваляне (OAuth през Supabase)

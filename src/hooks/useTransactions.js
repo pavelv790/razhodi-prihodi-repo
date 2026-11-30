@@ -243,17 +243,9 @@ export const useTransactions = (profileId) => {
     const withProfile = newTransactions.map((t) => ({ ...t, profileId }));
     setTransactions((prev) => sortByDate([...prev, ...withProfile]));
   };
-  // При грешка отхвърля, за да спре изтриването на профила (иначе профилът изчезва, а транзакциите му остават)
-  const deleteAllTransactionsByProfile = async (targetProfileId) => {
-    clearPendingSnapshot(targetProfileId);
-    try {
-      await replaceByProfile(STORE, targetProfileId);
-    } catch (err) {
-      reportDBError();
-      console.error("Грешка при изтриване на транзакции по профил", err);
-      throw err;
-    }
-  };
+  // След изтриване на профил (db.js → deleteProfileData): чакащата снимка в localStorage не бива да върне
+  // транзакциите му при следващо зареждане (одит 2026-10, 1А-12)
+  const forgetPendingTransactions = (targetProfileId) => clearPendingSnapshot(targetProfileId);
 
   const getFilteredTransactions = useCallback((filters) => {
     const { fromDate, toDate, categories, description } = filters;
@@ -308,6 +300,6 @@ export const useTransactions = (profileId) => {
     addTransactions,
     getFilteredTransactions,
     getSummary,
-    deleteAllTransactionsByProfile,
+    forgetPendingTransactions,
   };
 };

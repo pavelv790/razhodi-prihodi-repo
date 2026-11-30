@@ -23,17 +23,6 @@ const deleteOne = async (id) => {
   } catch (err) { reportDBError(); console.error("Грешка при изтриване на филтър", err); }
 };
 
-// При грешка отхвърля, за да спре изтриването на профила
-export const deleteProfileSavedFilters = async (profileId) => {
-  try {
-    await replaceByProfile(STORE, profileId);
-  } catch (err) {
-    reportDBError();
-    console.error("Грешка при изтриване на филтри на профил", err);
-    throw err;
-  }
-};
-
 export const useSavedFilters = (profileId) => {
   const [savedFilters, setSavedFilters] = useState([]);
   const [isLoaded, setIsLoaded] = useState(false);

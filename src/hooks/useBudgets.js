@@ -19,17 +19,6 @@ const saveToDB = async (profileId, data) => {
   }
 };
 
-// При грешка отхвърля, за да спре изтриването на профила
-export const deleteProfileBudgets = async (profileId) => {
-  try {
-    await runTx(STORE, "readwrite", (store) => store.delete(profileId));
-  } catch (err) {
-    reportDBError();
-    console.error("Грешка при изтриване на бюджети", err);
-    throw err;
-  }
-};
-
 export const useBudgets = (profileId) => {
   const today = new Date();
   const defaultBudgets = {

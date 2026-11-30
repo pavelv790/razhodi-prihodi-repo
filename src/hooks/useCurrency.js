@@ -24,17 +24,6 @@ const save = async (profileId, data) => {
   } catch (err) { reportDBError(); console.error("Грешка при запис на валута", err); return false; }
 };
 
-// При грешка отхвърля, за да спре изтриването на профила
-export const deleteProfileCurrency = async (profileId) => {
-  try {
-    await runTx(STORE, "readwrite", (store) => store.delete(profileId));
-  } catch (err) {
-    reportDBError();
-    console.error("Грешка при изтриване на валута на профил", err);
-    throw err;
-  }
-};
-
 export const useCurrency = (profileId) => {
   const [currency, setCurrency] = useState("EUR");
   const [rate, setRate] = useState(1);

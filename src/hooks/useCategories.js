@@ -29,17 +29,6 @@ export const saveToDB = async (profileId, expenseCategories, incomeCategories) =
   }
 };
 
-// При грешка отхвърля, за да спре изтриването на профила по средата, вместо да изтрие профила без данните му
-export const deleteProfileCategories = async (profileId) => {
-  try {
-    await runTx(STORE, "readwrite", (store) => store.delete(profileId));
-  } catch (err) {
-    reportDBError();
-    console.error("Грешка при изтриване на категории на профил", err);
-    throw err;
-  }
-};
-
 export const useCategories = (profileId) => {
   const [expenseCategories, setExpenseCategories] = useState([]);
   const [incomeCategories, setIncomeCategories] = useState([]);

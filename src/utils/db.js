@@ -82,8 +82,8 @@ const openTransaction = async (storeName, mode) => {
 // ако е заявка (IDBRequest), нейния result. При грешка, отказ (abort) или изключение във fn
 // транзакцията се отменя изцяло и промисът се отхвърля (одит 2026-10, 1А-04, 1А-05, 1А-09).
 // Съобщението към потребителя (reportDBError) е работа на извикващия.
-export const runTx = async (storeName, mode, fn) => {
-  const tx = await openTransaction(storeName, mode);
+const runInTx = async (storeNames, mode, fn) => {
+  const tx = await openTransaction(storeNames, mode);
   return new Promise((resolve, reject) => {
     let out;
     const fail = () => {
@@ -94,7 +94,7 @@ export const runTx = async (storeName, mode, fn) => {
     tx.onerror = fail;
     tx.onabort = fail;
     try {
-      out = fn(tx.objectStore(storeName), tx);
+      out = fn(tx);
     } catch (err) {
       noteQuotaError(err);
       try { tx.abort(); } catch { /* транзакцията вече е приключила */ }
@@ -102,6 +102,33 @@ export const runTx = async (storeName, mode, fn) => {
     }
   });
 };
+
+export const runTx = (storeName, mode, fn) =>
+  runInTx(storeName, mode, (tx) => fn(tx.objectStore(storeName), tx));
+
+// Същото върху няколко store-а в ЕДНА транзакция: или всичко, или нищо (одит 2026-10, 1А-12).
+// fn получава транзакцията (tx.objectStore(име) за всеки от списъка).
+export const runMultiTx = (storeNames, mode, fn) => runInTx(storeNames, mode, fn);
+
+// Изтрива всичко за един профил — във всички store-ове, в една транзакция: при грешка не е изтрито
+// нищо (профилът остава цял), при успех не остава нищо (одит 2026-10, 1А-12). Хранилищата с ключ
+// профила (категории, валута, бюджети, последен филтър, самият профил) се трият по ключ, останалите —
+// по полето profileId.
+const KEYED_BY_PROFILE_STORES = ["categories", "currency", "budgets", "last_filter", "profiles"];
+const FILTERED_BY_PROFILE_STORES = ["transactions", "recurring", "monthly_checks", "saved_filters"];
+export const deleteProfileData = (profileId) =>
+  runMultiTx([...FILTERED_BY_PROFILE_STORES, ...KEYED_BY_PROFILE_STORES], "readwrite", (tx) => {
+    KEYED_BY_PROFILE_STORES.forEach((name) => tx.objectStore(name).delete(profileId));
+    FILTERED_BY_PROFILE_STORES.forEach((name) => {
+      const store = tx.objectStore(name);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        (req.result || []).forEach((r) => {
+          if (r.profileId === profileId) store.delete(r.id);
+        });
+      };
+    });
+  });
 
 // Липса на място на устройството (Б2а): runTx си отбелязва QuotaExceededError, а reportDBError —
 // викана от извикващия веднага след отхвърления промис — го предава на лентата, без да се променят

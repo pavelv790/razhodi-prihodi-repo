@@ -1,11 +1,9 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { Settings, Info, Upload, FileDown, Trash2, TrendingUp, ChevronDown, Search, BarChart2, AlertTriangle, User, RefreshCw, ClipboardCheck } from "lucide-react";
 import { useTransactions, copyWithNewIds } from "./hooks/useTransactions";
-import { useCategories, deleteProfileCategories, saveToDB as saveCategoriesDirectly } from "./hooks/useCategories";
+import { useCategories, saveToDB as saveCategoriesDirectly } from "./hooks/useCategories";
 import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES, sortCategories } from "./constants/categories";
-import { deleteProfileBudgets } from "./hooks/useBudgets";
-import { deleteProfileSavedFilters } from "./hooks/useSavedFilters";
-import { deleteProfileCurrency, validCurrency } from "./hooks/useCurrency";
+import { validCurrency } from "./hooks/useCurrency";
 import { useProfiles } from "./hooks/useProfiles";
 import { exportBackup, importBackup, validateAndMigrateBackup } from "./utils/backup";
 import ProfileModal from "./components/ProfileModal";
@@ -35,7 +33,7 @@ import RestoreLossModal from "./components/RestoreLossModal";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
 import { useGoogleDrive } from "./hooks/useGoogleDrive";
 import { useSupabaseStorage } from "./hooks/useSupabaseStorage";
-import { openDB, onDBWriteError, runTx, reportDBError } from "./utils/db";
+import { openDB, onDBWriteError, runTx, reportDBError, deleteProfileData } from "./utils/db";
 import { markExpectedServiceSwitch } from "./utils/crossServiceSwitch";
 import { requestPersistentStorage, getStorageUsage, formatBytes, STORAGE_WARN_RATIO } from "./utils/storageInfo";
 import { registerSW } from "virtual:pwa-register";
@@ -170,7 +168,7 @@ const App = () => {
     addTransactions,
     getFilteredTransactions,
     getSummary,
-    deleteAllTransactionsByProfile,
+    forgetPendingTransactions,
   } = useTransactions(activeProfileId);
 
   const {
@@ -194,7 +192,6 @@ const App = () => {
     deleteRecurring,
     renameCategory: renameRecurringCategory,
     markAsAdded,
-    deleteAllByProfile: deleteAllRecurringByProfile,
     restoreRecurring,
     getPendingTransactions,
     isLoaded: recurringLoaded,
@@ -207,7 +204,6 @@ const App = () => {
     deleteCheck: deleteMonthlyCheck,
     setMonthSkipped: setMonthlyCheckSkipped,
     renameCategory: renameMonthlyCheckCategory,
-    deleteAllByProfile: deleteAllMonthlyChecksByProfile,
     restoreChecks: restoreMonthlyChecks,
     isLoaded: monthlyChecksLoaded,
   } = useMonthlyChecks(activeProfileId);
@@ -1321,26 +1317,22 @@ const App = () => {
     const nextActive = fixFilter(activeFilters);
     if (nextActive !== activeFilters) handleFilter(nextActive);
   };
+  // Изтриване на профил: всичко в базата — в една транзакция, всичко или нищо (одит 2026-10, 1А-12).
+  // Връща true/false; при false нищо не е изтрито и профилът остава цял (ProfileModal показва съобщение).
   const handleDeleteProfile = async (id) => {
-    await deleteAllTransactionsByProfile(id);
-    await deleteAllRecurringByProfile(id);
-    await deleteAllMonthlyChecksByProfile(id);
+    try {
+      await deleteProfileData(id);
+    } catch (err) {
+      reportDBError();
+      console.error("Грешка при изтриване на профил", err);
+      return false;
+    }
+    // Остатъците в localStorage — чак след успешното изтриване (иначе при провал профилът би загубил белезите си)
+    forgetPendingTransactions(id);
     removeStoredMapEntry(MONTHLY_CHECK_SHOWN_KEY, id);
     removeStoredMapEntry(MONTHLY_CHECK_OK_KEY, id);
-    await deleteProfileCategories(id);
-    await deleteProfileSavedFilters(id);
-    await deleteProfileCurrency(id);
-    await deleteProfileBudgets(id);
-    try {
-      const db = await openDB();
-      await new Promise((resolve) => {
-        const tx = db.transaction("last_filter", "readwrite");
-        tx.objectStore("last_filter").delete(id);
-        tx.oncomplete = resolve;
-        tx.onerror = resolve;
-      });
-    } catch { /* тихо */ }
-    await deleteProfile(id);
+    deleteProfile(id);
+    return true;
   };
 
   const handleCategoriesImported = (newCategories) => {

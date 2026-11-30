@@ -33,17 +33,6 @@ const deleteOne = async (id) => {
   }
 };
 
-// При грешка отхвърля, за да спре изтриването на профила
-const deleteByProfile = async (profileId) => {
-  try {
-    await replaceByProfile(STORE, profileId);
-  } catch (err) {
-    reportDBError();
-    console.error("Грешка при изтриване на повтарящи се транзакции по профил", err);
-    throw err;
-  }
-};
-
 // Брой дни при „Персонализиран“: цяло число ≥ 1. Старите записи с дробно число (формата преди
 // одит 2026-10, 4-11) се четат като цялата част — както и преди (setDate режеше до цяло)
 export const getCustomDays = (item) => {
@@ -226,10 +215,6 @@ export const useRecurring = (profileId) => {
     return true;
   };
 
-  const deleteAllByProfile = async (targetProfileId) => {
-    await deleteByProfile(targetProfileId);
-  };
-
   // Връща true/false — възстановяването спира при провал (одит 2026-10, 2А-01)
   const restoreRecurring = async (items, targetProfileId) => {
     try {
@@ -275,7 +260,6 @@ export const useRecurring = (profileId) => {
     deleteRecurring,
     renameCategory,
     markAsAdded,
-    deleteAllByProfile,
     restoreRecurring,
     getPendingTransactions,
   };

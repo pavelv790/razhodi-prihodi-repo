@@ -124,18 +124,6 @@ export const useMonthlyChecks = (profileId) => {
     return true;
   };
 
-  // При грешка отхвърля, за да спре изтриването на профила
-  const deleteAllByProfile = async (targetProfileId) => {
-    try {
-      await replaceByProfile(STORE, targetProfileId);
-    } catch (err) {
-      reportDBError();
-      console.error("Грешка при изтриване на правилата за месечна проверка по профил", err);
-      throw err;
-    }
-    setChecksFor(targetProfileId, () => EMPTY);
-  };
-
   // Заменя правилата на профила (възстановяване). Връща true/false — възстановяването спира при провал
   const restoreChecks = async (items, targetProfileId) => {
     try {
@@ -161,7 +149,6 @@ export const useMonthlyChecks = (profileId) => {
     deleteCheck,
     setMonthSkipped,
     renameCategory,
-    deleteAllByProfile,
     restoreChecks,
   };
 };

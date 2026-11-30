@@ -19,17 +19,6 @@ const saveOne = async (profile) => {
   } catch (err) { reportDBError(); console.error("Грешка при запис на профил", err); return false; }
 };
 
-// При грешка отхвърля: профилът остава в списъка, щом не е изтрит от базата
-const deleteOne = async (id) => {
-  try {
-    await runTx(STORE, "readwrite", (store) => store.delete(id));
-  } catch (err) {
-    reportDBError();
-    console.error("Грешка при изтриване на профил", err);
-    throw err;
-  }
-};
-
 const ACTIVE_PROFILE_KEY = "active_profile_id";
 
 export const useProfiles = () => {
@@ -95,8 +84,9 @@ export const useProfiles = () => {
     return true;
   };
 
-  const deleteProfile = async (id) => {
-    await deleteOne(id);
+  // Само списъкът и активният профил в паметта. Записът на профила е изтрит от базата вече —
+  // заедно с всички негови данни, в една транзакция (db.js → deleteProfileData, одит 2026-10, 1А-12)
+  const deleteProfile = (id) => {
     const remaining = profiles.filter((p) => p.id !== id);
     setProfiles(remaining);
     if (activeProfileId === id) {
