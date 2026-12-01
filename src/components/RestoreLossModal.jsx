@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Modal from "./Modal";
 import { formatAmount, formatDate } from "../utils/formatters";
 import { TYPE_LABELS as CHECK_TYPE_LABELS, ruleTitle, isMonthKey, formatMonthLabel } from "../utils/monthlyCheck";
 
@@ -177,8 +178,7 @@ export default function RestoreLossModal({ report, backupDate, onConfirm, onMerg
     : null;
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90vh] flex flex-col">
+    <Modal onClose={onBack} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
         <div className="px-5 py-4 border-b border-orange-200 shrink-0">
           <h2 className="text-base font-semibold text-orange-700">⚠️ Ще бъдат изтрити или променени данни</h2>
         </div>
@@ -237,7 +237,6 @@ export default function RestoreLossModal({ report, backupDate, onConfirm, onMerg
             Назад
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

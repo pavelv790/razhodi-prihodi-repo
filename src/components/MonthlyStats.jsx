@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import Modal from "./Modal";
 import { X, FileDown } from "lucide-react";
 import { formatAmount } from "../utils/formatters";
 import { exportMonthlyStatsToExcel } from "../utils/excel";
@@ -133,8 +134,7 @@ const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFi
   const isExpense = activeTab === "expense";
 
   const modal = (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[85vh] flex flex-col">
+    <Modal onClose={onClose} className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[85dvh] flex flex-col">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
@@ -303,8 +303,7 @@ const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFi
             </div>
           </div>
         )}
-      </div>      
-    </div>
+    </Modal>
   );
 
   return modal;

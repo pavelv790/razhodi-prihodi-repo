@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import Modal from "./Modal";
 import { X } from "lucide-react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -334,8 +335,7 @@ useEffect(() => {
   }, [chartData]);
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+    <Modal onClose={onClose} className="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[90dvh] flex flex-col">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
@@ -649,8 +649,7 @@ useEffect(() => {
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };
 

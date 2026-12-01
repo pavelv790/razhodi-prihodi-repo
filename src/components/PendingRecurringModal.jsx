@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import Modal from "./Modal";
 import { X, RefreshCw } from "lucide-react";
 import { MAX_AMOUNT, MAX_AMOUNT_MESSAGE } from "../utils/formatters";
 
@@ -68,8 +69,7 @@ const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) 
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[85vh] flex flex-col">
+    <Modal onClose={handleClose} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[85dvh] flex flex-col">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
@@ -164,8 +164,7 @@ const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) 
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };
 

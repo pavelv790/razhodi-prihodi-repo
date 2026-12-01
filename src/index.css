@@ -20,6 +20,11 @@ body {
   max-height: calc(100dvh - var(--banner-h) - 2rem);
 }
 
+/* Скролът в края на списък в прозорец не „прехвърля“ към страницата отзад (одит 2026-10, 6-07) */
+.fixed.inset-0 .overflow-y-auto {
+  overscroll-behavior: contain;
+}
+
 .card {
   background-color: #f0f8ff;
 }

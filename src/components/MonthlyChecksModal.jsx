@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo } from "react";
+import Modal from "./Modal";
 import { X, Plus, Trash2, Edit2, Check, ClipboardCheck, ToggleLeft, ToggleRight, ChevronLeft, ChevronRight } from "lucide-react";
 import MonthlyCheckResults from "./MonthlyCheckResults";
 import {
@@ -182,8 +183,7 @@ const MonthlyChecksModal = ({
   const startMonthLabel = formatMonthLabel(now.getFullYear(), now.getMonth());
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-md max-h-[85vh] flex flex-col">
+    <Modal onClose={onClose} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-md max-h-[85dvh] flex flex-col">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
@@ -422,8 +422,7 @@ const MonthlyChecksModal = ({
             )}
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 };
 

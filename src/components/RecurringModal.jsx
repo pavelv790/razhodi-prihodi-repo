@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import Modal from "./Modal";
 import { X, Plus, Trash2, Edit2, Check, RefreshCw } from "lucide-react";
 import { getTodayString, isValidDate, formatDate, MAX_AMOUNT, MAX_AMOUNT_MESSAGE } from "../utils/formatters";
 import DateInput from "./DateInput";
@@ -158,8 +159,7 @@ const RecurringModal = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-md max-h-[85vh] flex flex-col">
+    <Modal onClose={onClose} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-md max-h-[85dvh] flex flex-col">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
@@ -359,8 +359,7 @@ const RecurringModal = ({
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 };
 

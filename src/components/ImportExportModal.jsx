@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import Modal from "./Modal";
 import { X } from "lucide-react";
 import { importFromExcel, exportToExcel } from "../utils/excel";
 import { linkCategories, applyCategorySpelling } from "../utils/categoryMatch";
@@ -173,8 +174,7 @@ const ImportExportModal = ({
 
   if (step === "main" && mode === "export" && loading) {
     return (
-      <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-        <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm px-5 py-8 flex flex-col items-center gap-3">
+      <Modal onClose={onClose} className="bg-white rounded-2xl shadow-xl w-full max-w-sm px-5 py-8 flex flex-col items-center gap-3">
           <p className="text-sm text-gray-400 animate-pulse">⏳ Генериране на файл...</p>
           <button
             onClick={onClose}
@@ -182,15 +182,13 @@ const ImportExportModal = ({
           >
             Затвори
           </button>
-        </div>
-      </div>
+      </Modal>
     );
   }
 
   if (step === "main" && mode === "export" && noDataMessage) {
     return (
-      <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-        <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm px-5 py-6 flex flex-col items-center gap-3">
+      <Modal onClose={onClose} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm px-5 py-6 flex flex-col items-center gap-3">
           <p className="text-sm text-red-500 bg-red-50 rounded-xl px-3 py-2 w-full text-center">
             Няма данни за експорт
           </p>
@@ -200,14 +198,12 @@ const ImportExportModal = ({
           >
             Затвори
           </button>
-        </div>
-      </div>
+      </Modal>
     );
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm">
+    <Modal onClose={handleClose} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm">
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <h2 className="text-base font-semibold text-gray-700">
             {mode === "export" ? "Експорт към Excel" : "Импорт от Excel"}
@@ -395,8 +391,7 @@ const ImportExportModal = ({
           onClick={(e) => { e.target.value = ""; }}
           className="hidden"
         />
-      </div>
-    </div>
+    </Modal>
   );
 };
 

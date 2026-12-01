@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Modal from "./Modal";
 import { User, Plus, Check, X, Trash2, Edit2, Download, Copy } from "lucide-react";
 
 const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete, onRename, onClose, onOpenMerge, onOpenCopy, canClose = true }) => {
@@ -78,8 +79,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+    <Modal onClose={canClose ? onClose : undefined} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
 
         {/* Header */}
         <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -111,7 +111,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                     autoFocus
                     value={editName}
                     onChange={(e) => { setEditName(e.target.value); setEditError(""); }}
-                    onKeyDown={(e) => { if (e.key === "Enter") handleRename(p.id); if (e.key === "Escape") { setEditingId(null); setEditError(""); } }}
+                    onKeyDown={(e) => { if (e.key === "Enter") handleRename(p.id); if (e.key === "Escape") { e.preventDefault(); setEditingId(null); setEditError(""); } }}
                     className="w-full px-3 py-1.5 rounded-lg border border-gray-200 text-sm focus:outline-none focus:border-blue-400"
                     placeholder="Ново име..."
                   />
@@ -172,7 +172,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                 autoFocus
                 value={newName}
                 onChange={(e) => { setNewName(e.target.value); setCreateError(""); }}
-                onKeyDown={(e) => { if (e.key === "Enter") handleCreate(); if (e.key === "Escape") { setShowCreate(false); setNewName(""); setCreateError(""); } }}
+                onKeyDown={(e) => { if (e.key === "Enter") handleCreate(); if (e.key === "Escape") { e.preventDefault(); setShowCreate(false); setNewName(""); setCreateError(""); } }}
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-blue-400"
                 placeholder="Име на новия профил..."
               />
@@ -217,8 +217,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
           )}
         </div>
 
-      </div>
-    </div>
+    </Modal>
   );
 };
 

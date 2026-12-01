@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Modal from "./Modal";
 import { Pencil, Trash2, Plus, X, Check } from "lucide-react";
 
 const CategoryManager = ({
@@ -107,8 +108,7 @@ const CategoryManager = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-md max-h-[80vh] flex flex-col">
+    <Modal onClose={onClose} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-md max-h-[80dvh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <h2 className="text-base font-semibold text-gray-700">
@@ -343,8 +343,7 @@ const CategoryManager = ({
             Добави нова категория
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };
 

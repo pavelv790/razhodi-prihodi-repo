@@ -1,12 +1,12 @@
 import { X, ClipboardCheck, Plus } from "lucide-react";
+import Modal from "./Modal";
 import MonthlyCheckResults from "./MonthlyCheckResults";
 
 // Автоматичният прозорец на „Месечна проверка“ при отваряне (App.jsx решава кога): резултатите за
 // предходния месец. results се смятат наново при всяка промяна, затова „Не очаквам“ се вижда веднага.
 // „Добави транзакция“ и „Разбрах“ затварят до следващия ден; „Правила“ отваря „Месечна проверка“.
 const MonthlyCheckPrompt = ({ results, monthLabel, onSetSkipped, onAddTransaction, onOpenRules, onClose }) => (
-  <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-    <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-md max-h-[85vh] flex flex-col">
+  <Modal onClose={onClose} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-md max-h-[85dvh] flex flex-col">
       <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
         <div className="flex items-center gap-2">
           <ClipboardCheck className="w-4 h-4 text-gray-500" />
@@ -43,8 +43,7 @@ const MonthlyCheckPrompt = ({ results, monthLabel, onSetSkipped, onAddTransactio
           Разбрах
         </button>
       </div>
-    </div>
-  </div>
+  </Modal>
 );
 
 export default MonthlyCheckPrompt;
