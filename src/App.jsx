@@ -31,6 +31,7 @@ import { evaluateChecks, getPreviousMonth, monthKey, hasMissing, hasHistoryUntil
 import UserGuideModal from "./components/UserGuideModal";
 import RestoreLossModal from "./components/RestoreLossModal";
 import Modal from "./components/Modal";
+import { hasOpenModal } from "./utils/modalStack";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
 import { useGoogleDrive } from "./hooks/useGoogleDrive";
 import { useSupabaseStorage } from "./hooks/useSupabaseStorage";
@@ -586,13 +587,35 @@ const App = () => {
     return () => { cancelled = true; };
   }, [showDataPanel]);
   // Проверка за нова версия на приложението (Service Worker)
+  // showUpdateAvailable — синият банер горе (✕ го скрива); updateReady — има нова версия, докато не се обнови
+  // (след ✕ остава редът „Налична е нова версия — Обнови“ в панела „Данни“; одит 2026-10, В4-4, 6-12)
   const [showUpdateAvailable, setShowUpdateAvailable] = useState(false);
+  const [updateReady, setUpdateReady] = useState(false);
   const updateSWRef = useRef(null);
+  // Главната форма има въведено, но още не добавено (TransactionForm съобщава през onDirtyChange)
+  const formDirtyRef = useRef(false);
+  // „Обнови“ презарежда страницата: с отворен прозорец, процес (възстановяване, генериране…) или недовършена
+  // форма пита първо — иначе незавършеното се губи
+  const applyUpdate = () => {
+    if (confirmDialogRef.current) return; // друг въпрос чака отговор — не се заменя от този
+    if (hasOpenModal() || formDirtyRef.current) {
+      setConfirmDialog({
+        title: "Обновяване",
+        message: "Страницата ще се презареди — незавършеното ще се загуби.",
+        confirmLabel: "Обнови въпреки това",
+        tone: "warning",
+        onConfirm: () => updateSWRef.current?.(true),
+      });
+      return;
+    }
+    updateSWRef.current?.(true);
+  };
   useEffect(() => {
     updateSWRef.current = registerSW({
       immediate: true,
       onNeedRefresh() {
         setShowUpdateAvailable(true);
+        setUpdateReady(true);
       },
       onRegisteredSW(swUrl, registration) {
         if (!registration) return;
@@ -2479,7 +2502,7 @@ const App = () => {
           <p className="text-sm font-medium">🔄 Налична е нова версия на приложението.</p>
           <div className="flex items-center gap-2 flex-shrink-0">
             <button
-              onClick={() => updateSWRef.current?.(true)}
+              onClick={applyUpdate}
               className="text-xs font-semibold bg-white text-blue-600 px-3 py-1.5 rounded-lg hover:bg-blue-50 transition"
             >
               Обнови
@@ -2509,6 +2532,7 @@ const App = () => {
           isLoaded={currencyLoaded}
           activeProfile={activeProfile}
           onOpenProfileModal={() => setShowProfileModal(true)}
+          onDirtyChange={(dirty) => { formDirtyRef.current = dirty; }}
         />
 
         {/* Summary Cards */}
@@ -2567,11 +2591,25 @@ const App = () => {
               <div className="flex items-center gap-2">
                 <FileDown className="w-4 h-4 text-gray-400" />
                 <span className="text-sm font-semibold text-gray-600">Данни</span>
+                {updateReady && !showDataPanel && (
+                  <span className="text-xs font-medium text-blue-600 bg-blue-100 px-2 py-0.5 rounded-full">🔄 нова версия</span>
+                )}
               </div>
               <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${showDataPanel ? "rotate-180" : ""}`} />
             </button>
             {showDataPanel && (
               <div className="px-4 pb-4 flex flex-col gap-2 border-t border-gray-100 pt-3">
+                {updateReady && (
+                  <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-blue-100">
+                    <span className="text-sm font-medium text-blue-700">🔄 Налична е нова версия</span>
+                    <button
+                      onClick={applyUpdate}
+                      className="text-xs font-semibold bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 transition flex-shrink-0"
+                    >
+                      Обнови
+                    </button>
+                  </div>
+                )}
                 <button
                   onClick={() => setShowMonthlyStats(true)}
                   className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition"

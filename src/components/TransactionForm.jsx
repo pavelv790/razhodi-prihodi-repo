@@ -19,6 +19,7 @@ const TransactionForm = ({
   isLoaded,
   activeProfile,
   onOpenProfileModal,
+  onDirtyChange,
 }) => {
   const [type, setType] = useState("expense");
   const [category, setCategory] = useState("");
@@ -48,6 +49,13 @@ const TransactionForm = ({
   const amountTouchedRef = useRef(false);
 
   const categories = type === "expense" ? expenseCategories : incomeCategories;
+
+  // Въведено, но още не добавено (или отворена редакция) — App пита преди „Обнови“, което презарежда
+  // страницата (одит 2026-10, В4-4, 6-12)
+  const isDirty = !!editingTransaction || !!category || categorySearch !== "" || amount !== "" || description.trim() !== "";
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const categoriesWithCount = useMemo(() => {
     const oneYearAgo = new Date();
