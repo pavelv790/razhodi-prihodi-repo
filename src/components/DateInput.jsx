@@ -168,7 +168,7 @@ const DateInput = ({ value, onChange, onComplete, className, hasError }) => {
 
   return (
     <div>
-      <div onBlur={handleGroupBlur} className={`flex items-center border rounded-xl px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-emerald-300 bg-blue-50 w-full ${error || hasError ? "border-red-400" : "border-gray-200"}`}>
+      <div onBlur={handleGroupBlur} className={`flex items-center border rounded-xl px-3 py-2 pointer-coarse:py-0 text-sm focus-within:ring-2 focus-within:ring-emerald-300 bg-blue-50 w-full ${error || hasError ? "border-red-400" : "border-gray-200"}`}>
         <input
           ref={dayRef}
           type="text"
@@ -179,7 +179,7 @@ const DateInput = ({ value, onChange, onComplete, className, hasError }) => {
           onKeyDown={handleDayKeyDown}
           onFocus={(e) => e.target.select()}
           maxLength={2}
-          className={`${baseClass} w-7`}
+          className={`${baseClass} w-9 pointer-coarse:py-2`}
         />
         <span className="text-gray-400 mx-0.5">/</span>
         <input
@@ -192,7 +192,7 @@ const DateInput = ({ value, onChange, onComplete, className, hasError }) => {
           onKeyDown={handleMonthKeyDown}
           onFocus={(e) => e.target.select()}
           maxLength={2}
-          className={`${baseClass} w-7`}
+          className={`${baseClass} w-9 pointer-coarse:py-2`}
         />
         <span className="text-gray-400 mx-0.5">/</span>
         <input
@@ -205,7 +205,7 @@ const DateInput = ({ value, onChange, onComplete, className, hasError }) => {
           onKeyDown={handleYearKeyDown}
           onFocus={(e) => e.target.select()}
           maxLength={4}
-          className={`${baseClass} w-12`}
+          className={`${baseClass} w-14 pointer-coarse:py-2`}
         />
       </div>
       {error && (

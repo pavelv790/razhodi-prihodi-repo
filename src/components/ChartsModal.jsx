@@ -345,7 +345,7 @@ useEffect(() => {
               <p className="text-xs font-bold text-red-600 mt-0.5">⚠️ Показват се само филтрираните данни</p>
             )}
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition">
+          <button onClick={onClose} aria-label="Затвори" className="icon-btn p-1.5 rounded-lg hover:bg-gray-100 transition">
             <X className="w-4 h-4 text-gray-500" />
           </button>
         </div>

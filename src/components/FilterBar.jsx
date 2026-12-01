@@ -53,7 +53,7 @@ const CategoryDropdown = ({
                   }`}
                 >
                   {name}
-                  <button onClick={() => toggleCategory(name, type)}><X className="w-3 h-3" /></button>
+                  <button onClick={() => toggleCategory(name, type)} aria-label={`Премахни ${name}`} className="hit-area"><X className="w-3 h-3" /></button>
                 </span>
               );
             })}
@@ -78,7 +78,7 @@ const CategoryDropdown = ({
                   onChange={(e) => setSearch(e.target.value)}
                   className="text-sm w-full focus:outline-none bg-transparent"
                 />
-                {search && <button onClick={() => setSearch("")}><X className="w-3.5 h-3.5 text-gray-400" /></button>}
+                {search && <button onClick={() => setSearch("")} aria-label="Изчисти търсенето" className="hit-area"><X className="w-3.5 h-3.5 text-gray-400" /></button>}
               </div>
             </div>
             <label className={`flex items-center gap-2 px-3 py-2 cursor-pointer text-sm border-b border-gray-100 font-medium ${
@@ -304,7 +304,7 @@ const FilterBar = ({
             <button onClick={() => {
               setDescriptionSearch("");
               setFilters((prev) => ({ ...prev, description: "" }));
-            }}>
+            }} aria-label="Изчисти търсенето" className="hit-area">
               <X className="w-3.5 h-3.5 text-gray-400" />
             </button>
           )}
@@ -379,7 +379,7 @@ const FilterBar = ({
             value={filterName}
             onChange={(e) => setFilterName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSave()}
-            className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
+            className="flex-1 min-w-0 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
           />
           <button
             onClick={handleSave}
@@ -426,7 +426,8 @@ const FilterBar = ({
                     </button>
                     <button
                       onClick={() => onDeleteFilter(f.id)}
-                      className="text-xs px-2 py-1 rounded-lg bg-red-50 text-red-400 hover:bg-red-100"
+                      aria-label="Изтрий филтъра"
+                      className="icon-btn text-xs px-2 py-1 rounded-lg bg-red-50 text-red-400 hover:bg-red-100"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

@@ -211,7 +211,7 @@ const ImportExportModal = ({
           <button
             onClick={handleClose}
             disabled={saving}
-            className="p-1.5 rounded-lg hover:bg-gray-100 transition disabled:opacity-40"
+            aria-label="Затвори" className="icon-btn p-1.5 rounded-lg hover:bg-gray-100 transition disabled:opacity-40"
           >
             <X className="w-4 h-4 text-gray-500" />
           </button>

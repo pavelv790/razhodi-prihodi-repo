@@ -164,7 +164,7 @@ const MonthlyStats = ({ transactions, filteredTransactions, isFiltered, activeFi
             )}
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-gray-100 transition"
+              aria-label="Затвори" className="icon-btn p-1.5 rounded-lg hover:bg-gray-100 transition"
             >
               <X className="w-4 h-4 text-gray-500" />
             </button>

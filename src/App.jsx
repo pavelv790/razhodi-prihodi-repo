@@ -2398,7 +2398,7 @@ const App = () => {
             <div className="fixed top-[calc(var(--banner-h)+1rem)] left-1/2 -translate-x-1/2 z-[100] rounded-xl shadow-lg px-4 py-3 max-w-sm w-full mx-4 border-2 bg-emerald-50 border-emerald-300">
               <div className="flex justify-between items-start gap-2">
                 <p className="text-sm font-medium text-emerald-800">{driveMessage}</p>
-                <button onClick={() => driveSetMessage("")} className="text-emerald-400 hover:text-emerald-600 text-lg leading-none flex-shrink-0">×</button>
+                <button onClick={() => driveSetMessage("")} aria-label="Затвори" className="icon-btn pointer-coarse:-my-2 pointer-coarse:-mr-2 text-emerald-400 hover:text-emerald-600 text-lg leading-none flex-shrink-0">×</button>
               </div>
             </div>
           ) : (
@@ -2457,7 +2457,7 @@ const App = () => {
             <div className="fixed top-[calc(var(--banner-h)+1rem)] left-1/2 -translate-x-1/2 z-[100] rounded-xl shadow-lg px-4 py-3 max-w-sm w-full mx-4 border-2 bg-emerald-50 border-emerald-300">
               <div className="flex justify-between items-start gap-2">
                 <p className="text-sm font-medium text-emerald-800">{supabaseMessage}</p>
-                <button onClick={() => supabaseSetMessage("")} className="text-emerald-400 hover:text-emerald-600 text-lg leading-none flex-shrink-0">×</button>
+                <button onClick={() => supabaseSetMessage("")} aria-label="Затвори" className="icon-btn pointer-coarse:-my-2 pointer-coarse:-mr-2 text-emerald-400 hover:text-emerald-600 text-lg leading-none flex-shrink-0">×</button>
               </div>
             </div>
           ) : (
@@ -2488,13 +2488,13 @@ const App = () => {
               ? "⚠️ Няма място на устройството — данните не се запазват! Освободете място и свалете резервно копие (Данни → Свали резервно копие)."
               : "⚠️ Проблем при запазване на данните! Свалете резервно копие (Данни → Свали резервно копие) и презаредете страницата."}
           </p>
-          <button onClick={() => setDbWriteError(false)} className="text-white/80 hover:text-white text-lg leading-none flex-shrink-0">×</button>
+          <button onClick={() => setDbWriteError(false)} aria-label="Затвори" className="icon-btn pointer-coarse:-my-2 pointer-coarse:-mr-2 text-white/80 hover:text-white text-lg leading-none flex-shrink-0">×</button>
         </div>
       )}
       {multiTabWarning && (
         <div className="bg-orange-500 text-white px-4 py-2.5 flex items-center justify-between gap-3">
           <p className="text-sm font-medium">⚠️ Приложението е отворено и в друг раздел или прозорец. Работата на две места едновременно може да доведе до загуба на данни — затворете другото копие и презаредете тази страница.</p>
-          <button onClick={() => setMultiTabWarning(false)} className="text-white/80 hover:text-white text-lg leading-none flex-shrink-0">×</button>
+          <button onClick={() => setMultiTabWarning(false)} aria-label="Затвори" className="icon-btn pointer-coarse:-my-2 pointer-coarse:-mr-2 text-white/80 hover:text-white text-lg leading-none flex-shrink-0">×</button>
         </div>
       )}
       {showUpdateAvailable && (
@@ -2507,7 +2507,7 @@ const App = () => {
             >
               Обнови
             </button>
-            <button onClick={() => setShowUpdateAvailable(false)} className="text-white/80 hover:text-white text-lg leading-none">×</button>
+            <button onClick={() => setShowUpdateAvailable(false)} aria-label="Затвори" className="icon-btn pointer-coarse:-my-2 pointer-coarse:-mr-2 text-white/80 hover:text-white text-lg leading-none">×</button>
           </div>
         </div>
       )}
@@ -3671,7 +3671,7 @@ const App = () => {
         <div className="fixed top-[calc(var(--banner-h)+1rem)] left-1/2 -translate-x-1/2 z-[100] rounded-xl shadow-lg px-4 py-3 max-w-sm w-full mx-4 border-2 bg-emerald-50 border-emerald-300">
           <div className="flex justify-between items-start gap-2">
             <p className="text-sm font-medium text-emerald-800">{monthlyCheckToast}</p>
-            <button onClick={() => setMonthlyCheckToast("")} className="text-emerald-400 hover:text-emerald-600 text-lg leading-none flex-shrink-0">×</button>
+            <button onClick={() => setMonthlyCheckToast("")} aria-label="Затвори" className="icon-btn pointer-coarse:-my-2 pointer-coarse:-mr-2 text-emerald-400 hover:text-emerald-600 text-lg leading-none flex-shrink-0">×</button>
           </div>
         </div>
       )}

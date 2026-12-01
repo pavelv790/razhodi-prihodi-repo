@@ -77,7 +77,7 @@ const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) 
             <RefreshCw className="w-4 h-4 text-gray-500" />
             <h2 className="text-base font-semibold text-gray-700">Чакащи транзакции</h2>
           </div>
-          <button onClick={handleClose} disabled={busy} className="p-1.5 rounded-lg hover:bg-gray-100 transition disabled:opacity-40">
+          <button onClick={handleClose} disabled={busy} aria-label="Затвори" className="icon-btn p-1.5 rounded-lg hover:bg-gray-100 transition disabled:opacity-40">
             <X className="w-4 h-4 text-gray-500" />
           </button>
         </div>

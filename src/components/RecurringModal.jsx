@@ -167,7 +167,7 @@ const RecurringModal = ({
             <RefreshCw className="w-4 h-4 text-gray-500" />
             <h2 className="text-base font-semibold text-gray-700">Повтарящи се транзакции</h2>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition">
+          <button onClick={onClose} aria-label="Затвори" className="icon-btn p-1.5 rounded-lg hover:bg-gray-100 transition">
             <X className="w-4 h-4 text-gray-500" />
           </button>
         </div>
@@ -215,10 +215,10 @@ const RecurringModal = ({
                     {item.description && <p className="text-xs text-gray-400 italic">{item.description}</p>}
                   </div>
                   <div className="flex gap-1 ml-2">
-                    <button onClick={() => handleStartEdit(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 transition">
+                    <button onClick={() => handleStartEdit(item)} aria-label="Редактирай" className="icon-btn p-1.5 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 transition">
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => openDeleteConfirm(item.id)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition">
+                    <button onClick={() => openDeleteConfirm(item.id)} aria-label="Изтрий" className="icon-btn p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>

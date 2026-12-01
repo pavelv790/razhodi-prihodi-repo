@@ -191,7 +191,7 @@ const MonthlyChecksModal = ({
             <ClipboardCheck className="w-4 h-4 text-gray-500" />
             <h2 className="text-base font-semibold text-gray-700">Месечна проверка</h2>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition">
+          <button onClick={onClose} aria-label="Затвори" className="icon-btn p-1.5 rounded-lg hover:bg-gray-100 transition">
             <X className="w-4 h-4 text-gray-500" />
           </button>
         </div>
@@ -272,14 +272,14 @@ const MonthlyChecksModal = ({
                             onClick={() => handleToggleActive(rule)}
                             disabled={saving}
                             title={rule.active ? "Изключи" : "Включи"}
-                            className={`p-1.5 rounded-lg transition disabled:opacity-40 ${rule.active ? "text-teal-500 hover:bg-teal-50" : "text-gray-400 hover:bg-gray-100"}`}
+                            className={`icon-btn p-1.5 rounded-lg transition disabled:opacity-40 ${rule.active ? "text-teal-500 hover:bg-teal-50" : "text-gray-400 hover:bg-gray-100"}`}
                           >
                             {rule.active ? <ToggleRight className="w-4 h-4" /> : <ToggleLeft className="w-4 h-4" />}
                           </button>
-                          <button onClick={() => handleStartEdit(rule)} title="Редактирай" className="p-1.5 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 transition">
+                          <button onClick={() => handleStartEdit(rule)} title="Редактирай" className="icon-btn p-1.5 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 transition">
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
-                          <button onClick={() => { setRowError({ id: null, text: "" }); setConfirmDeleteId(rule.id); }} title="Изтрий" className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition">
+                          <button onClick={() => { setRowError({ id: null, text: "" }); setConfirmDeleteId(rule.id); }} title="Изтрий" className="icon-btn p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
@@ -397,13 +397,13 @@ const MonthlyChecksModal = ({
           <div className="flex-1 overflow-y-auto px-5 py-3 space-y-3">
             {/* Избор на месец */}
             <div className="flex items-center justify-between bg-white rounded-xl border border-gray-200 px-2 py-1.5">
-              <button onClick={() => shiftMonth(-1)} title="Предходен месец" className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 transition">
+              <button onClick={() => shiftMonth(-1)} title="Предходен месец" className="icon-btn p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 transition">
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <span className="text-sm font-medium text-gray-700">
                 {checkMonthLabel}{isCurrentMonth ? " (текущ, незавършен)" : ""}
               </span>
-              <button onClick={() => shiftMonth(1)} disabled={isCurrentMonth} title="Следващ месец" className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 transition disabled:opacity-30">
+              <button onClick={() => shiftMonth(1)} disabled={isCurrentMonth} title="Следващ месец" className="icon-btn p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 transition disabled:opacity-30">
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>

@@ -116,7 +116,7 @@ const CategoryManager = ({
           </h2>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-gray-100 transition"
+            aria-label="Затвори" className="icon-btn p-1.5 rounded-lg hover:bg-gray-100 transition"
           >
             <X className="w-4 h-4 text-gray-500" />
           </button>
@@ -176,12 +176,12 @@ const CategoryManager = ({
                       setEditValue(e.target.value);
                       setError("");
                     }}
-                    className="flex-1 border border-gray-200 rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
+                    className="flex-1 min-w-0 border border-gray-200 rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
                     autoFocus
                   />
                   <button
                     onClick={handleEditSave}
-                    className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100 transition"
+                    aria-label="Запази" className="icon-btn p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100 transition"
                   >
                     <Check className="w-4 h-4" />
                   </button>
@@ -190,7 +190,7 @@ const CategoryManager = ({
                       setEditingCategory(null);
                       setError("");
                     }}
-                    className="p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200 transition"
+                    aria-label="Откажи" className="icon-btn p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200 transition"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -274,7 +274,7 @@ const CategoryManager = ({
                   <div className="flex gap-1.5">
                     <button
                       onClick={() => handleEdit(cat)}
-                      className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100 transition"
+                      aria-label="Редактирай" className="icon-btn p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100 transition"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -284,7 +284,7 @@ const CategoryManager = ({
                         setEditingCategory(null);
                         setError("");
                       }}
-                      className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 transition"
+                      aria-label="Изтрий" className="icon-btn p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 transition"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -304,12 +304,12 @@ const CategoryManager = ({
                   setError("");
                 }}
                 placeholder="Нова категория..."
-                className="flex-1 border border-gray-200 rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
+                className="flex-1 min-w-0 border border-gray-200 rounded-xl px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
                 autoFocus
               />
               <button
                 onClick={handleAddSave}
-                className="p-1.5 rounded-lg bg-green-50 text-green-500 hover:bg-green-100 transition"
+                aria-label="Запази" className="icon-btn p-1.5 rounded-lg bg-green-50 text-green-500 hover:bg-green-100 transition"
               >
                 <Check className="w-4 h-4" />
               </button>
@@ -319,7 +319,7 @@ const CategoryManager = ({
                   setNewValue("");
                   setError("");
                 }}
-                className="p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200 transition"
+                aria-label="Откажи" className="icon-btn p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200 transition"
               >
                 <X className="w-4 h-4" />
               </button>

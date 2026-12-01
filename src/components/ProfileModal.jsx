@@ -88,7 +88,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
             <h2 className="text-base font-semibold text-gray-700">Профили</h2>
           </div>
           {canClose && (
-            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition">
+            <button onClick={onClose} aria-label="Затвори" className="icon-btn text-gray-400 hover:text-gray-600 transition">
               <X className="w-5 h-5" />
             </button>
           )}
@@ -149,11 +149,11 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                     {p.id === activeProfileId && <span className="text-xs text-blue-500 bg-blue-100 px-2 py-0.5 rounded-full shrink-0">активен</span>}
                   </button>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button onClick={() => { setEditingId(p.id); setEditName(p.name); setEditError(""); }} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 transition">
+                    <button onClick={() => { setEditingId(p.id); setEditName(p.name); setEditError(""); }} aria-label="Редактирай" className="icon-btn p-1.5 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 transition">
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
                     {profiles.length > 1 && (
-                      <button onClick={() => { setConfirmDeleteId(p.id); setDeleteError(""); }} className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition">
+                      <button onClick={() => { setConfirmDeleteId(p.id); setDeleteError(""); }} aria-label="Изтрий" className="icon-btn p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}

@@ -25,6 +25,35 @@ body {
   overscroll-behavior: contain;
 }
 
+/* Телефон (одит 2026-10, В4-5: 6-13, 6-17, 6-18). Само при докосване (pointer: coarse) — десктопът не се променя.
+   • полетата са на 16 px — под това iOS Safari приближава страницата при фокус и тя остава приближена;
+   • .icon-btn — иконен бутон (✕, молив, кошче, „×“ на банер) с цел поне 40×40 px;
+   • .hit-area — малък бутон вътре в „чип“/поле: външният вид не се променя, но зоната за докосване е по-голяма. */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.hit-area {
+  position: relative;
+}
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .icon-btn {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  .hit-area::after {
+    content: "";
+    position: absolute;
+    inset: -0.75rem;
+  }
+}
+
 .card {
   background-color: #f0f8ff;
 }

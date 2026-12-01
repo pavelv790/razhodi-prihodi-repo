@@ -45,7 +45,7 @@ const CategoryDropdown = ({ label, color, categories, selected, selectedCategori
                 color === "red" ? "bg-red-100 text-red-600" : "bg-green-100 text-green-700"
               }`}>
                 {name}
-                <button onClick={() => toggleCategory(name, type)}><X className="w-3 h-3" /></button>
+                <button onClick={() => toggleCategory(name, type)} aria-label={`Премахни ${name}`} className="hit-area"><X className="w-3 h-3" /></button>
               </span>
             );
           })}
@@ -70,7 +70,7 @@ const CategoryDropdown = ({ label, color, categories, selected, selectedCategori
                 onChange={(e) => setSearch(e.target.value)}
                 className="text-sm w-full focus:outline-none bg-transparent"
               />
-              {search && <button onClick={() => setSearch("")}><X className="w-3.5 h-3.5 text-gray-400" /></button>}
+              {search && <button onClick={() => setSearch("")} aria-label="Изчисти търсенето" className="hit-area"><X className="w-3.5 h-3.5 text-gray-400" /></button>}
             </div>
           </div>
           <label className={`flex items-center gap-2 px-3 py-2 cursor-pointer text-sm border-b border-gray-100 font-medium ${
@@ -255,7 +255,7 @@ const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, e
             <Copy className="w-4 h-4 text-gray-500" />
             <h2 className="text-base font-semibold text-gray-700">Копирай от друг профил</h2>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition">
+          <button onClick={onClose} aria-label="Затвори" className="icon-btn text-gray-400 hover:text-gray-600 transition">
             <X className="w-5 h-5" />
           </button>
         </div>
