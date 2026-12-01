@@ -7,6 +7,8 @@ import { useEffect, useRef, useId } from "react";
 //    фокуса при затваряне;
 //  • при Escape вика onClose — само за най-горния прозорец. Без onClose (идва запис, четене, задължителен
 //    избор) Escape не прави нищо.
+//  • „Назад“ (Android, жест на iPhone, бутон на браузъра) затваря най-горния прозорец (6-14, В4-3) —
+//    виж коментара при ignorePops по-долу; без onClose „Назад“ не прави нищо (както Escape).
 // className е вътрешният вид на картата (ширина, цвят, max-h в dvh, скрол); z — слоят на прозореца.
 // Фонът не затваря прозореца при натискане (както преди).
 
@@ -16,6 +18,64 @@ const FOCUSABLE =
 let lockCount = 0;
 let overflowBefore = "";
 const stack = []; // отворените прозорци; реагира само последният
+
+// „Назад“ (Android, жест на iPhone, бутонът на браузъра) затваря най-горния прозорец (одит 2026-10, 6-14).
+// Всеки отворен прозорец добавя един запис в историята (`history.pushState({ modalDepth })`, адресът не се
+// променя); „Назад“ го маха и вика onClose на прозореца. Когато прозорецът се затвори по друг начин
+// (бутон, Escape), записът се маха тихо с history.go(-N) — едно обръщане за всички затворени в същия момент;
+// popstate от него се прескача (ignorePops). Прозорец без onClose (идва запис) пази записа — „Назад“ не
+// прави нищо, записът се връща на мястото си (reconcile).
+let ignorePops = 0;
+let pendingBack = 0;
+let pendingBackTimer = null;
+
+const scheduleBack = () => {
+  pendingBack++;
+  if (pendingBackTimer) return;
+  pendingBackTimer = setTimeout(() => {
+    const n = pendingBack;
+    pendingBack = 0;
+    pendingBackTimer = null;
+    ignorePops++;
+    history.go(-n);
+  }, 0);
+};
+
+// Записите в историята са колкото отворените прозорци
+const reconcile = () => {
+  stack.forEach((entry) => { entry.popped = false; });
+  let depth = history.state?.modalDepth ?? 0;
+  while (depth < stack.length) {
+    depth++;
+    history.pushState({ modalDepth: depth }, "");
+  }
+};
+
+const onPopState = (e) => {
+  if (ignorePops > 0) {
+    ignorePops--;
+    return;
+  }
+  if (stack.length === 0) return;
+  const depth = typeof e.state?.modalDepth === "number" ? e.state.modalDepth : 0;
+  if (depth >= stack.length) return; // „Напред“ — не се пипа
+  for (let i = stack.length - 1; i >= depth; i--) {
+    const entry = stack[i];
+    if (!entry.onCloseRef.current) break; // не се затваря сега — записът се връща
+    entry.popped = true;
+    entry.onCloseRef.current();
+  }
+  // след затварянето (или отказа на прозореца) историята се привежда в ред
+  setTimeout(reconcile, 100);
+};
+
+if (typeof window !== "undefined") {
+  // След презареждане с отворен прозорец текущият запис още носи белега му — маха се
+  if (typeof window.history.state?.modalDepth === "number") window.history.replaceState(null, "");
+  if (window.__modalPopHandler) window.removeEventListener("popstate", window.__modalPopHandler); // горещо презареждане (dev)
+  window.__modalPopHandler = onPopState;
+  window.addEventListener("popstate", onPopState);
+}
 
 const Modal = ({ onClose, z = "z-50", className = "", role = "dialog", label, busy, children }) => {
   const cardRef = useRef(null);
@@ -54,8 +114,9 @@ const Modal = ({ onClose, z = "z-50", className = "", role = "dialog", label, bu
     const card = cardRef.current;
     if (!card) return undefined;
     const previous = document.activeElement;
-    const entry = {};
+    const entry = { onCloseRef, popped: false };
     stack.push(entry);
+    history.pushState({ modalDepth: stack.length }, "");
     if (!card.contains(document.activeElement)) card.focus({ preventScroll: true });
 
     const onKeyDown = (e) => {
@@ -93,6 +154,7 @@ const Modal = ({ onClose, z = "z-50", className = "", role = "dialog", label, bu
       document.removeEventListener("keydown", onKeyDown);
       const index = stack.indexOf(entry);
       if (index !== -1) stack.splice(index, 1);
+      if (!entry.popped) scheduleBack(); // затворен с бутон/Escape — записът в историята се маха тихо
       // Фокусът се връща там, откъдето е отворен прозорецът — освен ако междувременно е отишъл другаде
       const active = document.activeElement;
       if ((active === document.body || card.contains(active)) && previous && document.contains(previous) && previous.focus) {
