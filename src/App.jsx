@@ -30,6 +30,7 @@ import MonthlyCheckPrompt from "./components/MonthlyCheckPrompt";
 import { evaluateChecks, getPreviousMonth, monthKey, hasMissing, hasHistoryUntil, formatMonthLabel, capitalizeFirst, TYPE_LABELS as CHECK_TYPE_LABELS, ruleTitle, checkKey } from "./utils/monthlyCheck";
 import UserGuideModal from "./components/UserGuideModal";
 import RestoreLossModal from "./components/RestoreLossModal";
+import Modal from "./components/Modal";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
 import { useGoogleDrive } from "./hooks/useGoogleDrive";
 import { useSupabaseStorage } from "./hooks/useSupabaseStorage";
@@ -2305,11 +2306,37 @@ const App = () => {
     await askRestoreQuestions(pendingBackup.profiles || [], pendingBackup);
   };
 
+  // „Откажи“ в „Съвпадащи профили“ и „Възстановяване от резервно копие“ — и за Escape (одит 2026-10, В4-2)
+  const cancelConflictModal = () => {
+    completedRestoreProfilesRef.current = [];
+    setShowConflictModal(false);
+    setConflictProfiles([]);
+    setConflictChoices({});
+    setPendingBackup(null);
+    setPendingNewProfiles([]);
+    pendingNewProfilesRef.current = [];
+    setNameOnlyMatchIds([]);
+  };
+  const cancelRestoreConfirm = () => {
+    completedRestoreProfilesRef.current = [];
+    setShowRestoreConfirm(false);
+    setPendingBackup(null);
+    setPendingNewProfiles([]);
+    pendingNewProfilesRef.current = [];
+    setConflictProfiles([]);
+    setConflictChoices({});
+    setNameOnlyMatchIds([]);
+  };
+  const cancelConfirmDialog = () => {
+    const fn = confirmDialog?.onCancel;
+    setConfirmDialog(null);
+    fn?.();
+  };
+
   return (
     <div className="min-h-screen bg-transparent">
       {driveMessage === "blocked" && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[100] p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <Modal onClose={() => driveSetMessage("")} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-orange-200">
               <h2 className="text-base font-semibold text-orange-700">⚠️ Внимание!</h2>
             </div>
@@ -2319,12 +2346,10 @@ const App = () => {
               </div>
               <button onClick={() => driveSetMessage("")} className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition">Разбрах</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
       {driveMessage === "reconnect" && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[100] p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <Modal onClose={() => driveSetMessage("")} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-orange-200">
               <h2 className="text-base font-semibold text-orange-700">🔌 Връзката с Google Drive изтече</h2>
             </div>
@@ -2342,8 +2367,7 @@ const App = () => {
               </button>
               <button onClick={() => driveSetMessage("")} className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition">Не сега</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
       {driveMessage && driveMessage !== "allow" && driveMessage !== "blocked" && driveMessage !== "reconnect" && (
         <>
@@ -2355,8 +2379,7 @@ const App = () => {
               </div>
             </div>
           ) : (
-            <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[100] p-4">
-              <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+            <Modal onClose={() => driveSetMessage("")} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
                 <div className={`px-5 py-4 border-b ${driveMessage.startsWith("❌") ? "border-red-200" : "border-orange-200"}`}>
                   <h2 className={`text-base font-semibold ${driveMessage.startsWith("❌") ? "text-red-700" : "text-orange-700"}`}>
                     {driveMessage.startsWith("❌") ? "❌ Грешка" : "⚠️ Внимание!"}
@@ -2370,14 +2393,12 @@ const App = () => {
                   </div>
                   <button onClick={() => driveSetMessage("")} className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition">Разбрах</button>
                 </div>
-              </div>
-            </div>
+            </Modal>
           )}
         </>
       )}
       {supabaseShowNewPassword && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[100] p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <Modal onClose={() => supabaseSetShowNewPassword(false)} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">Нова парола</h2>
             </div>
@@ -2405,8 +2426,7 @@ const App = () => {
                 Откажи
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
       {supabaseMessage && (
         <>
@@ -2418,8 +2438,7 @@ const App = () => {
               </div>
             </div>
           ) : (
-            <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[100] p-4">
-              <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+            <Modal onClose={() => supabaseSetMessage("")} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
                 <div className={`px-5 py-4 border-b ${supabaseMessage.startsWith("❌") ? "border-red-200" : "border-orange-200"}`}>
                   <h2 className={`text-base font-semibold ${supabaseMessage.startsWith("❌") ? "text-red-700" : "text-orange-700"}`}>
                     {supabaseMessage.startsWith("❌") ? "❌ Грешка" : "⚠️ Внимание!"}
@@ -2433,8 +2452,7 @@ const App = () => {
                   </div>
                   <button onClick={() => supabaseSetMessage("")} className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition">Разбрах</button>
                 </div>
-              </div>
-            </div>
+            </Modal>
           )}
         </>
       )}
@@ -3072,8 +3090,7 @@ const App = () => {
         className="hidden"
       />
       {showRestoreDuplicates && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90vh] overflow-y-auto">
+        <Modal onClose={resetRestoreState} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">Вероятни дубликати</h2>
             </div>
@@ -3146,12 +3163,10 @@ const App = () => {
                 Откажи
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
       {showAddNewProfilesConfirm && pendingNewProfiles.length > 0 && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
+        <Modal onClose={resetRestoreState} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
             <div className="px-5 py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base font-semibold text-gray-700">Нови профили в резервното копие</h2>
             </div>
@@ -3190,12 +3205,10 @@ const App = () => {
                 Откажи
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
       {showConflictModal && conflictProfiles.length > 0 && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
+        <Modal onClose={cancelConflictModal} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
             <div className="px-5 py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base font-semibold text-gray-700">Съвпадащи профили</h2>
             </div>
@@ -3270,19 +3283,17 @@ const App = () => {
                 Продължи
               </button>
               <button
-                onClick={() => { completedRestoreProfilesRef.current = []; setShowConflictModal(false); setConflictProfiles([]); setConflictChoices({}); setPendingBackup(null); setPendingNewProfiles([]); pendingNewProfilesRef.current = []; setNameOnlyMatchIds([]); }}
+                onClick={cancelConflictModal}
                 className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
               >
                 Откажи
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {cloudBackupChoices && (
-              <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-                <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90vh] flex flex-col">
+              <Modal onClose={() => setCloudBackupChoices(null)} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
                   <div className="px-5 py-4 border-b border-gray-100 shrink-0">
                     <h2 className="text-base font-semibold text-gray-700">
                       Изберете резервно копие
@@ -3331,13 +3342,11 @@ const App = () => {
                       Откажи
                     </button>
                   </div>
-                </div>
-              </div>
+              </Modal>
       )}
 
       {showRestoreConfirm && pendingBackup && (
-              <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-                <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90vh] flex flex-col">
+              <Modal onClose={cancelRestoreConfirm} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
                   <div className="px-5 py-4 border-b border-gray-100 shrink-0">
                     <h2 className="text-base font-semibold text-gray-700">
                       Възстановяване от резервно копие
@@ -3406,14 +3415,13 @@ const App = () => {
                       Потвърди
                     </button>
                     <button
-                      onClick={() => { completedRestoreProfilesRef.current = []; setShowRestoreConfirm(false); setPendingBackup(null); setPendingNewProfiles([]); pendingNewProfilesRef.current = []; setConflictProfiles([]); setConflictChoices({}); setNameOnlyMatchIds([]); }}
+                      onClick={cancelRestoreConfirm}
                       className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
                     >
                       Откажи
                     </button>
                   </div>
-                </div>
-              </div>
+              </Modal>
             )}
 
       {restoreLossReport && pendingBackup && (
@@ -3427,8 +3435,7 @@ const App = () => {
       )}
 
       {showCrossServiceWarning && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[100] p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <Modal onClose={() => setShowCrossServiceWarning(null)} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-orange-200">
               <h2 className="text-base font-semibold text-orange-700">⚠️ Внимание!</h2>
             </div>
@@ -3471,13 +3478,11 @@ const App = () => {
                 Откажи
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {confirmDialog && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[110] p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <Modal onClose={cancelConfirmDialog} z="z-[110]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">{confirmDialog.title}</h2>
             </div>
@@ -3508,19 +3513,17 @@ const App = () => {
                 </button>
               )}
               <button
-                onClick={() => { const fn = confirmDialog.onCancel; setConfirmDialog(null); fn?.(); }}
+                onClick={cancelConfirmDialog}
                 className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
               >
                 {confirmDialog.cancelLabel || "Откажи"}
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {autoUploadNotice && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[110] p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <Modal onClose={() => setAutoUploadNotice(null)} z="z-[110]" className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">
                 {autoUploadNotice === "drive" ? "Свързано с Google Drive" : "Свързано с Облака"}
@@ -3540,13 +3543,11 @@ const App = () => {
                 Разбрах
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {weeklyBackupVisible && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <Modal onClose={() => setShowWeeklyBackup(false)} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">
                 Седмично резервно копие
@@ -3572,8 +3573,7 @@ const App = () => {
                 Не сега
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {showBudget && (
@@ -3664,8 +3664,7 @@ const App = () => {
       )}
 
       {showRestoreDone && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
+        <Modal onClose={closeRestoreDone} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
             <div className="px-5 py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base font-semibold text-gray-700">
                 Възстановяването {restoreSource === "drive" ? "от Google Drive" : restoreSource === "supabase" ? "от облака" : "от файла"} е завършено
@@ -3701,21 +3700,17 @@ const App = () => {
                 Разбрах
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
       {restoreInProgress && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[115] p-4" role="alertdialog" aria-busy="true" aria-label="Възстановяване">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-xs px-5 py-6 flex flex-col items-center gap-3 text-center">
+        <Modal z="z-[115]" role="alertdialog" label="Възстановяване" busy className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-xs px-5 py-6 flex flex-col items-center gap-3 text-center">
             <RefreshCw className="w-6 h-6 text-blue-500 animate-spin" />
             <p className="text-base font-semibold text-gray-700">Възстановяване…</p>
             <p className="text-xs text-gray-500">Данните се записват. Не затваряйте и не презареждайте приложението.</p>
-          </div>
-        </div>
+        </Modal>
       )}
       {restoreError && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90vh] overflow-y-auto">
+        <Modal onClose={() => setRestoreError(null)} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">
                 Възстановяването спря поради грешка
@@ -3755,8 +3750,7 @@ const App = () => {
                 Разбрах
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
       {showCopyModal && (
         <CopyTransactionsModal
@@ -3780,8 +3774,7 @@ const App = () => {
       )}
 
       {showDeleteAll && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
+        <Modal onClose={deleteAllSaving ? undefined : closeDeleteAll} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">
                 Изтриване на всички данни
@@ -3828,8 +3821,7 @@ const App = () => {
                 {deleteAllFailed ? "Затвори" : "Откажи"}
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -17,7 +17,7 @@ let lockCount = 0;
 let overflowBefore = "";
 const stack = []; // отворените прозорци; реагира само последният
 
-const Modal = ({ onClose, z = "z-50", className = "", role = "dialog", label, children }) => {
+const Modal = ({ onClose, z = "z-50", className = "", role = "dialog", label, busy, children }) => {
   const cardRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const id = useId();
@@ -108,6 +108,7 @@ const Modal = ({ onClose, z = "z-50", className = "", role = "dialog", label, ch
         role={role}
         aria-modal="true"
         aria-label={label}
+        aria-busy={busy || undefined}
         tabIndex={-1}
         className={`${className} outline-none overscroll-contain`}
       >
