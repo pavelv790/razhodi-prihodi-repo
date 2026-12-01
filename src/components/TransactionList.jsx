@@ -4,12 +4,39 @@ import { useState, useEffect } from "react";
 
 const PAGE_SIZE = 50;
 
-const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId }) => {
+// Извън TransactionList — иначе при всеки рендер е нов компонент (одит 2026-10, 4-19)
+const SortButton = ({ field, label, sortField, sortDirection, onSort }) => (
+  <button
+    onClick={() => onSort(field)}
+    className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition ${
+      sortField === field
+        ? "bg-emerald-100 text-emerald-600"
+        : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+    }`}
+  >
+    {label}
+    <ArrowUpDown className="w-3 h-3" />
+    {sortField === field && (
+      <span>{sortDirection === "asc" ? "↑" : "↓"}</span>
+    )}
+  </button>
+);
+
+const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId, filterKey }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [sortField, setSortField] = useState("date");
   const [sortDirection, setSortDirection] = useState("desc");
   const [typeFilter, setTypeFilter] = useState("all");
+
+  // При смяна на филтъра („Филтриране“) списъкът започва пак от първите 50 — иначе остава броят от предишния
+  // филтър и новият се показва наведнъж (одит 2026-10, 4-19). Не се нулира при промяна на самия списък
+  // (добавяне, редакция, изтриване) — потребителят не губи мястото си.
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey);
+    setVisibleCount(PAGE_SIZE);
+  }
 
   useEffect(() => {
     setTypeFilter("all");
@@ -59,30 +86,17 @@ const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId
   const handleConfirmDelete = () => { onDelete(confirmDeleteId); setConfirmDeleteId(null); };
   const handleCancelDelete = () => setConfirmDeleteId(null);
 
-  const SortButton = ({ field, label }) => (
-    <button
-      onClick={() => handleSort(field)}
-      className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition ${
-        sortField === field
-          ? "bg-emerald-100 text-emerald-600"
-          : "bg-gray-100 text-gray-500 hover:bg-gray-200"
-      }`}
-    >
-      {label}
-      <ArrowUpDown className="w-3 h-3" />
-      {sortField === field && (
-        <span>{sortDirection === "asc" ? "↑" : "↓"}</span>
-      )}
-    </button>
-  );
-
   return (
     <div className="bg-blue-50 rounded-2xl shadow-md overflow-hidden">
       <div className="px-5 py-4 border-b border-gray-100">
         <div className="mb-3">
           <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">
             История{" "}
-            <span className="text-emerald-500">({sortedTransactions.length})</span>
+            <span className="text-emerald-500">
+              ({typeFilter !== "all" && sortedTransactions.length !== transactions.length
+                ? `${sortedTransactions.length} от ${transactions.length}`
+                : sortedTransactions.length})
+            </span>
           </h2>
           {isFiltered && (
             <div className="mt-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
@@ -128,9 +142,9 @@ const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId
         {/* Сортиране */}
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-gray-400">Сортирай по:</span>
-          <SortButton field="date" label="Дата" />
-          <SortButton field="amount" label="Сума" />
-          <SortButton field="category" label="Категория" />
+          <SortButton field="date" label="Дата" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
+          <SortButton field="amount" label="Сума" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
+          <SortButton field="category" label="Категория" sortField={sortField} sortDirection={sortDirection} onSort={handleSort} />
         </div>
       </div>
 
@@ -164,7 +178,7 @@ const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId
                     </div>
                   </div>
                 ) : (
-                  <div className="px-5 py-4 flex items-center gap-4 hover:bg-gray-50 transition">
+                  <div className="px-5 py-4 flex items-center gap-3 sm:gap-4 hover:bg-gray-50 transition">
                     <div
                       className={`p-2 rounded-xl flex-shrink-0 ${
                         t.type === "expense" ? "bg-red-100" : "bg-green-100"
@@ -178,8 +192,17 @@ const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-gray-700 truncate">
+                      {/* Телефон (одит 2026-10, 6-06): категорията е на цял ред, сумата — под нея */}
+                      <p className="text-sm font-medium text-gray-700 break-words line-clamp-2 sm:truncate sm:line-clamp-none">
                         {t.category}
+                      </p>
+                      <p
+                        className={`sm:hidden text-sm font-bold ${
+                          t.type === "expense" ? "text-red-500" : "text-green-500"
+                        }`}
+                      >
+                        {t.type === "expense" ? "-" : "+"}
+                        {formatAmount(t.amount)} EUR
                       </p>
                       {t.description && (
                         <p className="text-xs text-gray-400 truncate">
@@ -189,7 +212,7 @@ const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId
                       <p className="text-xs text-gray-400">{t.date}</p>
                     </div>
 
-                    <div className="text-right flex-shrink-0">
+                    <div className="hidden sm:block text-right flex-shrink-0">
                       <p
                         className={`text-sm font-bold ${
                           t.type === "expense" ? "text-red-500" : "text-green-500"
@@ -203,13 +226,15 @@ const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId
                     <div className="flex gap-2 flex-shrink-0">
                       <button
                         onClick={() => onEdit(t)}
-                        className="p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100 transition"
+                        aria-label={`Редактирай ${t.category}`}
+                        className="icon-btn p-1.5 rounded-lg bg-blue-50 text-blue-500 hover:bg-blue-100 transition"
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => handleDeleteClick(t.id)}
-                        className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 transition"
+                        aria-label={`Изтрий ${t.category}`}
+                        className="icon-btn p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 transition"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

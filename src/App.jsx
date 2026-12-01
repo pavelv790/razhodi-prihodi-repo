@@ -3057,6 +3057,7 @@ const App = () => {
           transactions={filteredTransactions}
           isFiltered={isFiltered}
           profileId={activeProfileId}
+          filterKey={JSON.stringify(activeFilters)}
           onEdit={(t) => {
             setEditingTransaction(t);
             window.scrollTo({ top: 0, behavior: "smooth" });
