@@ -350,7 +350,7 @@ const CopyTransactionsModal = ({ profiles, activeProfileId, activeProfileName, e
                     <p>Транзакциите на този профил не се заредиха. Данните не са променени — опитайте пак.</p>
                     <button
                       onClick={() => setReloadKey((k) => k + 1)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-red-100 text-red-700 hover:bg-red-200 transition"
+                      className="touch-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-red-100 text-red-700 hover:bg-red-200 transition"
                     >
                       Опитай пак
                     </button>

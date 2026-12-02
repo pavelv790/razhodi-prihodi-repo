@@ -165,13 +165,13 @@ const TransactionList = ({ transactions, onEdit, onDelete, isFiltered, profileId
                     <div className="flex gap-2">
                       <button
                         onClick={handleConfirmDelete}
-                        className="px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition"
+                        className="touch-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition"
                       >
                         Да, изтрий
                       </button>
                       <button
                         onClick={handleCancelDelete}
-                        className="px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-200 text-gray-600 hover:bg-gray-300 transition"
+                        className="touch-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-200 text-gray-600 hover:bg-gray-300 transition"
                       >
                         Не, откажи
                       </button>

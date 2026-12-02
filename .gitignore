@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Настройки за връзка с Supabase — не се качват в git (одит 2026-10, 7-11б). Образец: .env.example
+.env
+.env.*
+!.env.example

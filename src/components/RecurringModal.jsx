@@ -190,10 +190,10 @@ const RecurringModal = ({
                   <p className="text-xs text-red-600 font-medium">⚠️ Изтриване на „{item.category}"?</p>
                   {deleteError && <p className="text-xs text-red-500">{deleteError}</p>}
                   <div className="flex gap-2">
-                    <button onClick={() => handleDelete(item.id)} disabled={saving} className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition disabled:opacity-40">
+                    <button onClick={() => handleDelete(item.id)} disabled={saving} className="touch-btn flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition disabled:opacity-40">
                       <Trash2 className="w-3 h-3" /> Да, изтрий
                     </button>
-                    <button onClick={() => { setConfirmDeleteId(null); setDeleteError(""); }} className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition">
+                    <button onClick={() => { setConfirmDeleteId(null); setDeleteError(""); }} className="touch-btn flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition">
                       <X className="w-3 h-3" /> Откажи
                     </button>
                   </div>

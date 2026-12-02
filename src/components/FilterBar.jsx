@@ -420,7 +420,7 @@ const FilterBar = ({
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleLoad(f)}
-                      className="text-xs px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
+                      className="touch-btn text-xs px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
                     >
                       Зареди
                     </button>

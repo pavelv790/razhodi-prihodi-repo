@@ -133,10 +133,10 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                   <p className="text-xs text-red-600 font-medium break-words">⚠️ Изтриване на „{p.name}"? Всички транзакции на този профил ще бъдат изтрити!</p>
                   {deleteError && <p className="text-xs text-red-500 break-words">{deleteError}</p>}
                   <div className="flex gap-2">
-                    <button onClick={() => handleDelete(p)} disabled={deleting} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition disabled:opacity-50">
+                    <button onClick={() => handleDelete(p)} disabled={deleting} className="touch-btn flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition disabled:opacity-50">
                       <Trash2 className="w-3 h-3" /> {deleting ? "Изтриване…" : deleteError ? "Опитай пак" : "Да, изтрий"}
                     </button>
-                    <button onClick={() => { setConfirmDeleteId(null); setDeleteError(""); }} disabled={deleting} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition disabled:opacity-50">
+                    <button onClick={() => { setConfirmDeleteId(null); setDeleteError(""); }} disabled={deleting} className="touch-btn flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition disabled:opacity-50">
                       <X className="w-3 h-3" /> Откажи
                     </button>
                   </div>

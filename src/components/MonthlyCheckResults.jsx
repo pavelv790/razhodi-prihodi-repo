@@ -105,7 +105,7 @@ const MonthlyCheckResults = ({ results, monthLabel, onSetSkipped }) => {
                   <button
                     onClick={() => toggleSkipped(r.rule.id, true)}
                     disabled={!!busyId}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition disabled:opacity-40"
+                    className="touch-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition disabled:opacity-40"
                   >
                     Не очаквам за {monthLabel}
                   </button>
@@ -114,7 +114,7 @@ const MonthlyCheckResults = ({ results, monthLabel, onSetSkipped }) => {
                   <button
                     onClick={() => toggleSkipped(r.rule.id, false)}
                     disabled={!!busyId}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition disabled:opacity-40"
+                    className="touch-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition disabled:opacity-40"
                   >
                     Върни — очаквам за {monthLabel}
                   </button>

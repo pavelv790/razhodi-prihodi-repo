@@ -236,7 +236,7 @@ const CategoryManager = ({
                       <>
                         <button
                           onClick={() => handleDeleteConfirm("reassign")}
-                          className="w-full px-3 py-1.5 rounded-lg text-xs font-medium bg-orange-100 text-orange-600 hover:bg-orange-200 transition"
+                          className="touch-btn w-full px-3 py-1.5 rounded-lg text-xs font-medium bg-orange-100 text-orange-600 hover:bg-orange-200 transition"
                         >
                           Запази транзакциите като &quot;Без категория&quot;
                         </button>
@@ -256,7 +256,7 @@ const CategoryManager = ({
                       <>
                         <button
                           onClick={() => handleDeleteConfirm("delete")}
-                          className="w-full px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition"
+                          className="touch-btn w-full px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition"
                         >
                           Изтрий всички транзакции
                         </button>
@@ -269,7 +269,7 @@ const CategoryManager = ({
                     )}
                     <button
                       onClick={() => setConfirmDelete(null)}
-                      className="w-full px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
+                      className="touch-btn w-full px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
                     >
                       Откажи
                     </button>
