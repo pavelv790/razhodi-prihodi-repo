@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import Modal from "./Modal";
 import { Pencil, Trash2, Plus, X, Check } from "lucide-react";
 
@@ -18,6 +18,11 @@ const CategoryManager = ({
   const [newValue, setNewValue] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [error, setError] = useState("");
+  // Грешката е под реда, който се редактира/добавя; ако е в края на списъка — превърта се до нея
+  const errorRef = useRef(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   const categories =
     activeTab === "expense" ? expenseCategories : incomeCategories;
@@ -195,6 +200,8 @@ const CategoryManager = ({
                     <X className="w-4 h-4" />
                   </button>
                 </div>
+                {/* Грешката е под реда, който се редактира — не в края на дългия списък (одит 2026-10, 6-16) */}
+                {error && <p ref={errorRef} role="alert" className="text-xs text-red-500 px-1 pt-1">{error}</p>}
                 {editUsage && editUsage.checks.length > 0 && (
                   <p className="text-[11px] text-gray-500 px-1 pt-1">
                     {editUsage.checks.length === 1 ? "Правилото" : "Правилата"} в „Месечна проверка“ ({editUsage.checks.join(", ")}) {editUsage.checks.length === 1 ? "също се преименува" : "също се преименуват"}.
@@ -295,7 +302,8 @@ const CategoryManager = ({
           ))}
 
           {addingNew && (
-            <div className="flex items-center gap-2 py-1">
+            <div className="py-1">
+            <div className="flex items-center gap-2">
               <input
                 type="text"
                 value={newValue}
@@ -324,9 +332,9 @@ const CategoryManager = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {error && <p ref={errorRef} role="alert" className="text-xs text-red-500 px-1 pt-1">{error}</p>}
+            </div>
           )}
-
-          {error && <p className="text-xs text-red-500 px-2">{error}</p>}
         </div>
 
         {/* Footer */}

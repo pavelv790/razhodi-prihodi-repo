@@ -2801,16 +2801,10 @@ const App = () => {
                       >
                         ⬇️ {driveDownloadLoading ? "Изтегляне..." : "Възстанови от Google Drive"}
                       </button>
-                      {supabaseConnected && (
-                        <p className="text-xs text-orange-500 px-1 mb-1">
-                          ⚠️ Ще изключи и Облака (обща връзка).
-                        </p>
-                      )}
                       <button
                         onClick={() => setConfirmDialog({
                           title: "Изключване на Google Drive",
-                          message: "Синхронизацията с Google Drive на това устройство ще бъде спряна и автоматичното качване ще се изключи (другите ви устройства остават свързани). Файловете в Google Drive остават непокътнати."
-                            + (supabaseConnected ? " Това ще прекъсне и връзката с Облака (обща връзка)." : ""),
+                          message: "Синхронизацията с Google Drive на това устройство ще бъде спряна и автоматичното качване ще се изключи (другите ви устройства остават свързани). Файловете в Google Drive остават непокътнати.",
                           confirmLabel: "Изключи",
                           tone: "danger",
                           onConfirm: driveDisconnect,
@@ -2984,16 +2978,10 @@ const App = () => {
                       >
                         ⏸️ Деактивирай резервно копие
                       </button>
-                      {driveConnected && (
-                        <p className="text-xs text-orange-500 px-1 mb-1">
-                          ⚠️ Ще изключи и Google Drive (обща връзка).
-                        </p>
-                      )}
                       <button
                         onClick={() => setConfirmDialog({
                           title: "Изход от Облака",
-                          message: "Ще излезете от акаунта в Облака на това устройство и синхронизацията тук ще спре (другите ви устройства остават вписани). Резервните копия в Облака остават запазени и достъпни при следващо вписване."
-                            + (driveConnected ? " Това ще прекъсне и връзката с Google Drive (обща връзка)." : ""),
+                          message: "Ще излезете от акаунта в Облака на това устройство и синхронизацията тук ще спре (другите ви устройства остават вписани). Резервните копия в Облака остават запазени и достъпни при следващо вписване.",
                           confirmLabel: "Изход",
                           tone: "danger",
                           onConfirm: supabaseDisconnect,
@@ -3589,12 +3577,12 @@ const App = () => {
         <Modal onClose={() => setShowWeeklyBackup(false)} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">
-                Седмично резервно копие
+                Напомняне за резервно копие
               </h2>
             </div>
             <div className="px-5 py-5 space-y-3">
               <p className="text-sm text-gray-600">
-                Искате ли да свалите седмичното резервно копие с всички данни?
+                Искате ли да свалите резервно копие с всички данни?
               </p>
               <button
                 onClick={async () => {
