@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { runTx, reportDBError } from "../utils/db";
+import { roundCents } from "../utils/money";
 
 const STORE = "currency";
 
@@ -81,9 +82,10 @@ export const useCurrency = (profileId) => {
     return ok;
   };
 
+  // roundCents вместо toFixed: 1,005 → 1,01 (не 1,00), 0,03 при курс 2 → 0,02 (не 0,01) (одит 2026-10, 1А-14)
   const convert = (amount) => {
-    if (currency === "EUR") return parseFloat(Number(amount).toFixed(2));
-    return parseFloat((Number(amount) / rate).toFixed(2));
+    if (currency === "EUR") return roundCents(amount);
+    return roundCents(Number(amount) / rate);
   };
 
   return { currency, rate, updateCurrency, resetToEur, convert, isLoaded, restoreCurrency };

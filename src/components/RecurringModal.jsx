@@ -3,6 +3,7 @@ import Modal from "./Modal";
 import { X, Plus, Trash2, Edit2, Check, RefreshCw } from "lucide-react";
 import { getTodayString, isValidDate, formatDate, MAX_AMOUNT, MAX_AMOUNT_MESSAGE } from "../utils/formatters";
 import DateInput from "./DateInput";
+import { roundCents } from "../utils/money";
 import { getCustomDays } from "../hooks/useRecurring";
 
 const PERIOD_LABELS = {
@@ -74,7 +75,7 @@ const RecurringModal = ({
     const item = {
       type: form.type,
       category: form.category.trim(),
-      amount: form.variableAmount ? 0 : parseFloat(Number(form.amount).toFixed(2)),
+      amount: form.variableAmount ? 0 : roundCents(form.amount),
       variableAmount: form.variableAmount || false,
       description: form.description.trim(),
       startDate,

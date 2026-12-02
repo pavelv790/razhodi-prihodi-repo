@@ -2,6 +2,7 @@ import { useState, useRef } from "react";
 import Modal from "./Modal";
 import { X, RefreshCw } from "lucide-react";
 import { MAX_AMOUNT, MAX_AMOUNT_MESSAGE } from "../utils/formatters";
+import { roundCents } from "../utils/money";
 
 const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) => {
   const [selected, setSelected] = useState(
@@ -26,7 +27,7 @@ const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) 
     if (!item.variableAmount) return false;
     const val = parseFloat(amounts[i]);
     // след закръгляне до цент сумата не бива да става 0 (напр. 0.004)
-    return !amounts[i] || isNaN(val) || val <= 0 || val > MAX_AMOUNT || parseFloat(val.toFixed(2)) <= 0;
+    return !amounts[i] || isNaN(val) || val <= 0 || val > MAX_AMOUNT || roundCents(val) <= 0;
   });
   const hasTooBigAmount = selected.some((i) => {
     const item = pendingItems[i];
@@ -56,7 +57,7 @@ const PendingRecurringModal = ({ pendingItems, onConfirm, onClose, onSkipAll }) 
       const item = pendingItems[originalIndex];
       return {
         ...item,
-        amount: item.variableAmount ? parseFloat(parseFloat(amounts[originalIndex]).toFixed(2)) : item.amount,
+        amount: item.variableAmount ? roundCents(amounts[originalIndex]) : item.amount,
       };
     });
     runBusy(() => onConfirm(toAdd));

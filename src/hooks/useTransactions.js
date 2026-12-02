@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { parseDate } from "../utils/formatters";
+import { roundCents } from "../utils/money";
 import { runTx, replaceByProfile, reportDBError } from "../utils/db";
 
 const STORE = "transactions";
@@ -277,15 +278,16 @@ export const useTransactions = (profileId) => {
   }, [transactions]);
 
   const getSummary = useCallback((filteredTransactions) => {
-    const income = filteredTransactions
+    // Закръгляне до цента — иначе 0,30 − (0,10 + 0,20) е −5,5e-17 и балансът се показва като „-0,00“ (одит 2026-10, 4-08)
+    const income = roundCents(filteredTransactions
       .filter((t) => t.type === "income")
-      .reduce((sum, t) => sum + Number(t.amount), 0);
+      .reduce((sum, t) => sum + Number(t.amount), 0));
 
-    const expense = filteredTransactions
+    const expense = roundCents(filteredTransactions
       .filter((t) => t.type === "expense")
-      .reduce((sum, t) => sum + Number(t.amount), 0);
+      .reduce((sum, t) => sum + Number(t.amount), 0));
 
-    return { income, expense, balance: income - expense };
+    return { income, expense, balance: roundCents(income - expense) };
   }, []);
 
   return {

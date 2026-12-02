@@ -35,6 +35,8 @@ import { hasOpenModal } from "./utils/modalStack";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
 import { useGoogleDrive } from "./hooks/useGoogleDrive";
 import { useSupabaseStorage } from "./hooks/useSupabaseStorage";
+import { cloudConfigured } from "./utils/supabase";
+import CloudNotConfiguredNotice from "./components/CloudNotConfiguredNotice";
 import { openDB, onDBWriteError, runTx, reportDBError, deleteProfileData } from "./utils/db";
 import { markExpectedServiceSwitch } from "./utils/crossServiceSwitch";
 import { requestPersistentStorage, getStorageUsage, formatBytes, STORAGE_WARN_RATIO } from "./utils/storageInfo";
@@ -2711,6 +2713,8 @@ const App = () => {
                     ))}
                   </div>
                 </div>
+                {/* Без настройки за връзка (.env) Облакът и Drive не са включени — вместо тях е обяснение (одит 2026-10, 7-11) */}
+                {!cloudConfigured ? <CloudNotConfiguredNotice /> : (<>
                 <div className="border-t border-gray-200 pt-2 mt-1">
                   <p className="text-xs font-semibold text-gray-400 mb-2 px-1">Google Drive</p>
                   {!driveConnected ? (
@@ -2993,6 +2997,7 @@ const App = () => {
                     </>
                   )}
                 </div>
+                </>)}
               </div>
             )}
           </div>

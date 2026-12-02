@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { TrendingUp, TrendingDown, Wallet, AlertTriangle, ChevronDown } from "lucide-react";
 import { formatAmount, parseDate } from "../utils/formatters";
+import { roundCents } from "../utils/money";
 
 const SummaryCards = ({ summary, isFiltered, budgets, filteredTransactions, allTransactions }) => {
   const { income, expense, balance } = summary;
@@ -19,9 +20,11 @@ const SummaryCards = ({ summary, isFiltered, budgets, filteredTransactions, allT
   };
 
   // Общ лимит — от allTransactions за бюджетния период
-  const filteredBudgetExpense = (allTransactions || [])
+  // Сборовете и лимитите се закръгляват до цента преди сравнение — иначе точно изчерпан лимит
+  // (напр. 19,78 + 20,68 + 31,38 + 8,21 при лимит 80,05) излиза „надскочен“ заради 80,05000000000001 (одит 2026-10, 4-08)
+  const filteredBudgetExpense = roundCents((allTransactions || [])
     .filter((t) => t.type === "expense" && isInBudgetPeriod(t))
-    .reduce((sum, t) => sum + Number(t.amount), 0);
+    .reduce((sum, t) => sum + Number(t.amount), 0));
 
   // Лимити по категории — от allTransactions за бюджетния период
   const expenseByCategory = {};
@@ -30,9 +33,10 @@ const SummaryCards = ({ summary, isFiltered, budgets, filteredTransactions, allT
     .forEach((t) => {
       expenseByCategory[t.category] = (expenseByCategory[t.category] || 0) + Number(t.amount);
     });
+  Object.keys(expenseByCategory).forEach((cat) => { expenseByCategory[cat] = roundCents(expenseByCategory[cat]); });
 
   const totalLimit = budgets?.totalLimit !== "" && budgets?.totalLimit !== undefined && budgets?.totalLimit !== null
-    ? parseFloat(budgets.totalLimit)
+    ? roundCents(parseFloat(budgets.totalLimit))
     : null;
   const totalExceeded = totalLimit !== null && filteredBudgetExpense > totalLimit;
   const totalPercent = totalLimit === null
@@ -52,13 +56,13 @@ const SummaryCards = ({ summary, isFiltered, budgets, filteredTransactions, allT
     : "без ограничение";
   const exceededCategories = Object.entries(categoryLimits)
     .filter(([cat, lim]) => {
-      const limit = parseFloat(lim);
+      const limit = roundCents(parseFloat(lim));
       if (isNaN(limit) || limit < 0) return false;
       const spent = expenseByCategory[cat] || 0;
       return limit === 0 ? spent > 0 : spent > limit;
     })
     .map(([cat, lim]) => {
-      const limit = parseFloat(lim);
+      const limit = roundCents(parseFloat(lim));
       const spent = expenseByCategory[cat] || 0;
       return {
         cat,
