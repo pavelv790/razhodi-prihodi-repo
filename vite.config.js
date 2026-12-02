@@ -28,17 +28,29 @@ export default defineConfig({
         theme_color: "#3b82f6",
         background_color: "#ffffff",
         display: "standalone",
+        // Български език и постоянен идентификатор на приложението (одит 2026-10, 6-19)
+        lang: "bg",
+        id: "/",
         start_url: "/",
         icons: [
           {
             src: "/icon-192.png",
             sizes: "192x192",
             type: "image/png",
+            purpose: "any",
           },
           {
             src: "/icon-512.png",
             sizes: "512x512",
             type: "image/png",
+            purpose: "any",
+          },
+          // Маскирана икона: цялата картина е в безопасната зона (83%), иначе Android реже върха на звездата
+          {
+            src: "/icon-maskable-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
           },
         ],
       },

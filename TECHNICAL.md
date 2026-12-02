@@ -70,7 +70,7 @@
 
 ```bash
 npm run dev       # dev сървър (Vite)
-npm run build     # прод билд в dist/
+npm run build     # прод билд в dist/ (преди него `prebuild` изчиства dist — scripts/clean-dist.mjs)
 npm run preview   # локален преглед на прод билда
 npm run lint      # ESLint върху целия проект
 ```
@@ -100,8 +100,10 @@ required“ още при зареждането — бял екран): `supaba
     Worker се прави ръчно в `App.jsx` чрез `virtual:pwa-register`.
   - `workbox.globPatterns`: прекешва `js,css,html,ico,png,svg,json,woff2`.
   - `workbox.navigateFallback: "index.html"` — SPA fallback.
-  - `manifest`: име, икони `/icon-192.png`, `/icon-512.png`, `theme_color #3b82f6`,
-    `display: standalone`.
+  - `manifest`: име, `lang: "bg"`, `id: "/"`, `theme_color #3b82f6`, `display: standalone`; икони
+    `/icon-192.png` (192×192) и `/icon-512.png` (512×512) с `purpose: "any"` и `/icon-maskable-512.png`
+    (512×512, `purpose: "maskable"` — цялата картина е смалена на 83% върху фона #99D9EA, за да не се реже
+    върхът на звездата от маската на Android) (одит 2026-10, 6-19).
 
 ### Supabase — изисквана инфраструктура
 
@@ -1052,7 +1054,9 @@ id, ако id-то на локалния е на друг профил в коп
     `updateSWRef.current(true)` — активира новия SW и презарежда. Ако друг `confirmDialog` вече чака
     отговор, натискането не го заменя.
   - `onRegisteredSW` → на всеки час `registration.update()`.
-- Иконите (`/icon-192.png`, `/icon-512.png`, `/favicon.png`) са в `public/`.
+- Иконите (`/icon-192.png`, `/icon-512.png`, `/icon-maskable-512.png`, `/apple-touch-icon.png` — 180×180
+  за „Добави към началния екран“ на iPhone, `/favicon.png`) са в `public/`; `index.html` ги сочи с
+  `<link rel="icon" type="image/png">`, `<link rel="apple-touch-icon">` и `<meta name="theme-color">`.
 
 ---
 
@@ -1717,6 +1721,7 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 - `0bd6924` (6-16, 4-21б, Р-24, Г-б, В4-7) — `CategoryManager`: грешката („Категория с това име вече съществува“, „Името не може да е празно“) е под реда, който се редактира или добавя (`role="alert"`), а не в края на списъка; ако редът е най-долу — списъкът се превърта до нея (`scrollIntoView`). `TransactionForm`: бутонът с профила е `min-w-0` с `truncate` на името (пълното — в `title`), заглавието е `flex-shrink-0` — дълго име вече не разширява картата и страницата (беше 582 px при 375 px екран). Напомнянето за резервно копие е „Напомняне за резервно копие“ / „Искате ли да свалите резервно копие с всички данни?“ при всеки интервал (променливата `showWeeklyBackup` не е преименувана). Махнати са мъртвите условия за „другата услуга е свързана“: изреченията „Това ще прекъсне и връзката с Облака/Google Drive (обща връзка)“ в `confirmDialog` за „Изключи Google Drive“ / „Изход от облака“ и оранжевите редове „Ще изключи и Облака/Google Drive (обща връзка)“ — Drive е свързан само със сесия от Google, Облакът — само с имейл сесия (`authSession.js`), едновременно не могат; предупреждението при свързване (`showCrossServiceWarning`) остава.
 - (хешът — със следващия комит) (4-08, 1А-14, В4-8) — нов `src/utils/money.js` (§7.18): `roundCents(x)`. `getSummary` закръглява приходите, разходите и баланса до цента (0,30 − (0,10 + 0,20) вече е 0, не −5,5e-17 → не „-0,00 EUR“ с оранжева карта); `SummaryCards` закръглява сбора на разходите за бюджетния период, сборовете по категории и лимитите преди „над лимита“ и процента (19,78 + 20,68 + 31,38 + 8,21 при лимит 80,05 вече не е „надскочен“); `useCurrency.convert`, `PendingRecurringModal` (променлива сума) и `RecurringModal` ползват `roundCents` вместо `parseFloat(x.toFixed(2))` (1,005 → 1,01; 0,03 при курс 2 → 0,02). `ChartsModal`, `excel.js` и `restoreDiff.js` не са променени — там вече има закръгляване до цента на изхода.
 - (хешът — със следващия комит) (7-11, В4-9) — липсващ или невалиден `.env` вече не дава бял екран: `supabase.js` не вика `createClient` без валидни `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` (§3, §7.4), експортира `cloudConfigured` и „празна връзка“; нов `CloudNotConfiguredNotice.jsx` в панела „Данни“ на мястото на „Google Drive“ и „Облак“ (потребителят решава вариант 1 — едно общо поле, не бутони, които показват съобщение при натискане). Текстът е на потребителя (без изречение за успокоение — по негово искане), допълнен с технически абзац за човека, който поддържа приложението (или Claude): липсва `.env` с двата реда (при Vercel — като Environment Variables на проекта), да се построи наново и да се публикува (нов deploy). Д-01 е поправена. Ръководство — секция 19.
+- (хешът — със следващия комит) (6-19, 6-19б, В4-10) — PWA: истинска 192-пикселова икона (беше копие на 512), `apple-touch-icon` 180×180, маскирана икона (83% върху небесносин фон; вариант А на потребителя), манифест с `lang: "bg"`, `id: "/"` и `purpose` на иконите; `index.html` — `type="image/png"` за иконата, `apple-touch-icon`, `theme-color`. `prebuild` (`scripts/clean-dist.mjs`) изчиства `dist` преди построяване: Vite (`emptyOutDir`) и `fs.rmSync(…, { recursive: true })` в Node 24.11 мълчаливо не изтриват нищо, когато пътят на проекта има кирилица, и старите `index-*.js` се трупаха (на този компютър 102 файла, 192 MB, `precache 111 entries (197955 KiB)` вместо 14 файла и 2,5 MB) — service worker кешира всичко от `dist`. Във Vercel (чиста среда с латински път) проблемът няма.
 
 **Корекции на по-старите точки в този раздел:**
 - т. 32 и т. 67 — предупреждението в „Изтрий всички данни“: виж 3-03 по-горе.
@@ -1736,6 +1741,8 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 ## 17. Бърза карта на файловете
 
 ```
+scripts/clean-dist.mjs          # prebuild: изчиства dist (ръчно обхождане — rmSync не работи при кирилица в пътя)
+public/                       # иконите: icon-192/512, icon-maskable-512, apple-touch-icon, favicon
 src/
   App.jsx                     # контейнер: state, модали, auto-sync, възстановяване, confirmDialog
   main.jsx                    # createRoot → <ErrorBoundary><App /></ErrorBoundary>
