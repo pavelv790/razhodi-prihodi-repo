@@ -7,6 +7,7 @@ import {
   PieChart, Pie, Cell, Tooltip as ReTooltip
 } from "recharts";
 import { formatAmount } from "../utils/formatters";
+import { getFirstMonth, formatFirstMonth } from "../utils/historyNote";
 
 const COLORS = [
   "#ef4444","#3b82f6","#f59e0b","#10b981","#8b5cf6",
@@ -270,6 +271,9 @@ const ChartsModal = ({
   const [isCalculating, setIsCalculating] = useState(false);
   const [activePieIndex, setActivePieIndex] = useState(null);
   const [pieType, setPieType] = useState("expense");
+  // Режимите „По категории“ показват един тип наведнъж — приходите и разходите са на различни скали
+  // (одит 2026-10, 5-12б)
+  const [categoryType, setCategoryType] = useState("expense");
   const [pieThreshold, setPieThreshold] = useState(readSavedPieThreshold);
   const [tooltipData, setTooltipData] = useState(null);
   const tooltipTimeoutRef = useRef(null);
@@ -305,9 +309,10 @@ useEffect(() => {
       ? "rolling-categories"
       : viewMode;
     const dataCats = [...new Set(data.map((t) => `${t.category}::${t.type}`))];
-    const cats = effectiveMode === "rolling-categories" && activeFilters?.categories?.length > 0
+    const allCats = effectiveMode === "rolling-categories" && activeFilters?.categories?.length > 0
       ? activeFilters.categories
       : dataCats;
+    const cats = allCats.filter((ck) => ck.endsWith(`::${categoryType}`));
     const { series, restCount } = (effectiveMode === "categories" || effectiveMode === "rolling-categories")
       ? buildCategorySeries(data, cats)
       : { series: [], restCount: 0 };
@@ -317,7 +322,23 @@ useEffect(() => {
     setIsCalculating(false);
   }, 50);
   return () => clearTimeout(timer);
-}, [data, viewMode, rollingMonths, rollingSubMode, activeFilters]);
+}, [data, viewMode, rollingMonths, rollingSubMode, activeFilters, categoryType]);
+
+  const isCategoryMode = viewMode === "categories" || (viewMode === "rolling" && rollingSubMode === "categories");
+
+  // Бележка за „Rolling avg“: първите точки са занижени — средната се дели на целия период, а той включва
+  // месеци преди първата транзакция (одит 2026-10, 5-10б; същото като 5-10 в „Месечна статистика“)
+  const historyGap = useMemo(() => {
+    if (viewMode !== "rolling" || !chartData || chartData.length === 0 || rollingMonths < 2) return null;
+    const first = getFirstMonth(data);
+    if (!first) return null;
+    const firstIdx = first.year * 12 + first.month;
+    const affected = chartData.filter(({ month }) => {
+      const [m, y] = month.split("/").map(Number);
+      return y * 12 + m - (rollingMonths - 1) < firstIdx;
+    }).length;
+    return affected > 0 ? { affected, from: formatFirstMonth(first) } : null;
+  }, [viewMode, chartData, data, rollingMonths]);
 
   const pieData = useMemo(
     () => buildPieData(data, pieType, pieThreshold),
@@ -417,7 +438,32 @@ useEffect(() => {
           </div>
         )}
 
-        
+        {isCategoryMode && (
+          <div className="px-5 pt-2 flex items-center gap-2 flex-shrink-0">
+            <span className="text-xs text-gray-400 mr-1">↳ Тип:</span>
+            <button
+              onClick={() => setCategoryType("expense")}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition border ${
+                categoryType === "expense"
+                  ? "bg-red-500 text-white border-red-500"
+                  : "bg-white text-red-400 border-red-200 hover:bg-red-50"
+              }`}
+            >
+              Разходи
+            </button>
+            <button
+              onClick={() => setCategoryType("income")}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition border ${
+                categoryType === "income"
+                  ? "bg-emerald-500 text-white border-emerald-500"
+                  : "bg-white text-emerald-600 border-emerald-200 hover:bg-emerald-50"
+              }`}
+            >
+              Приходи
+            </button>
+          </div>
+        )}
+
         {/* Графика */}
         <div className="flex-1 overflow-auto px-5 py-4">
           {isCalculating ? (
@@ -545,6 +591,10 @@ useEffect(() => {
             <p className="text-sm text-gray-400 text-center py-8 animate-pulse">⏳ Изчисляване...</p>
           ) : chartData.length === 0 ? (
             <p className="text-sm text-gray-400 text-center py-8">Няма данни за показване</p>
+          ) : isCategoryMode && lineKeys.length === 0 ? (
+            <p className="text-sm text-gray-400 text-center py-8">
+              {categoryType === "expense" ? "Няма разходи за показване" : "Няма приходи за показване"}
+            </p>
           ) : (
             <>
             {tooltipData && (
@@ -577,7 +627,7 @@ useEffect(() => {
                   tick={{ fontSize: 11 }}
                   angle={-45}
                   textAnchor="end"
-                  interval={0}
+                  interval="preserveStartEnd"
                 />
                 <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatAmount(v)} width={80} label={{ value: "EUR", angle: -90, position: "insideLeft", offset: 10, style: { fontSize: 11, fill: "#9ca3af" } }} />
                 <Tooltip
@@ -623,7 +673,13 @@ useEffect(() => {
           )}
           {!isCalculating && viewMode !== "pie" && chartData && chartData.length > 0 && (
             <div className="mt-2">
-              {hiddenCategoryCount > 0 && (viewMode === "categories" || (viewMode === "rolling" && rollingSubMode === "categories")) && (
+              {historyGap && (
+                <p className="text-xs text-amber-700 bg-amber-50 rounded-xl px-3 py-2 mb-2">
+                  ℹ️ Данните започват от {historyGap.from} — първите {historyGap.affected} {historyGap.affected === 1 ? "точка е" : "точки са"} занижени:
+                  средната се дели на {rollingMonths}, а периодът {historyGap.affected === 1 ? "ѝ" : "им"} включва месеци преди първата транзакция.
+                </p>
+              )}
+              {hiddenCategoryCount > 0 && isCategoryMode && (
                 <p className="text-xs text-gray-500 mb-2 px-2">
                   Показани са {MAX_CATEGORY_LINES}-те най-големи категории (по сума за периода); останалите {hiddenCategoryCount} са
                   събрани в линия „Останалите…“. За точно определени категории ги изберете във „Филтриране“.
