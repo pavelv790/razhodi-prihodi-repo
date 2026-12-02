@@ -15,6 +15,24 @@ const COLORS = [
   "#06b6d4","#e11d48","#7c3aed","#059669","#d97706",
 ];
 
+// Линиите на приходите по категории са в зелено-синя палитра (започва със зелено, като „Приходи“ в „Общо“) —
+// червеното е цветът на разходите (одит 2026-10, 5-12в)
+const INCOME_COLORS = [
+  "#10b981","#3b82f6","#14b8a6","#84cc16","#06b6d4",
+  "#6366f1","#059669","#8b5cf6","#0ea5e9","#65a30d",
+  "#0d9488","#2563eb","#7c3aed","#22c55e","#0891b2",
+];
+
+// Цвят на линия: фиксиран за „Приходи/Разходи/Баланс“, иначе по номер от палитрата на избрания тип
+// (categoryType е null извън режимите по категории)
+const getLineColor = (key, index, categoryType) => {
+  if (key === "Приходи" || key === "Приходи (avg)") return "#10b981";
+  if (key === "Разходи" || key === "Разходи (avg)") return "#ef4444";
+  if (key === "Баланс" || key === "Баланс (avg)") return "#3b82f6";
+  const palette = categoryType === "income" ? INCOME_COLORS : COLORS;
+  return palette[index % palette.length];
+};
+
 const getMonthKey = (dateStr) => {
   const [, m, y] = dateStr.split("/");
   return `${String(m).padStart(2, "0")}/${y}`;
@@ -648,10 +666,7 @@ useEffect(() => {
                   }}
                 />
                 {lineKeys.map((key, i) => {
-                  let color = COLORS[i % COLORS.length];
-                  if (key === "Приходи" || key === "Приходи (avg)") color = "#10b981";
-                  if (key === "Разходи" || key === "Разходи (avg)") color = "#ef4444";
-                  if (key === "Баланс" || key === "Баланс (avg)") color = "#3b82f6";
+                  const color = getLineColor(key, i, isCategoryMode ? categoryType : null);
                   const isExpense = key.endsWith("::expense");
                   const displayName = key.includes("::") ? key.split("::")[0] + (isExpense ? " (разход)" : " (приход)") : key;
                   return (
@@ -688,10 +703,7 @@ useEffect(() => {
               <p className="text-xs text-gray-400 mb-1 px-2">💡 Категории — скролвай за да видиш всички</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 px-2 py-2 max-h-32 overflow-y-auto">
                 {lineKeys.map((key, i) => {
-                  let color = COLORS[i % COLORS.length];
-                  if (key === "Приходи" || key === "Приходи (avg)") color = "#10b981";
-                  if (key === "Разходи" || key === "Разходи (avg)") color = "#ef4444";
-                  if (key === "Баланс" || key === "Баланс (avg)") color = "#3b82f6";
+                  const color = getLineColor(key, i, isCategoryMode ? categoryType : null);
                   const isExpense = key.endsWith("::expense");
                   const displayName = key.includes("::") ? key.split("::")[0] + (isExpense ? " (разход)" : " (приход)") : key;
                   return (
