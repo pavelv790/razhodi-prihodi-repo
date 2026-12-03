@@ -20,8 +20,8 @@
 „Разходи-Приходи“ (кратко име „Финанси“) е безплатно уеб приложение (PWA) за
 проследяване на лични приходи и разходи. Работи изцяло в браузъра, без бекенд по
 подразбиране. Всички данни се пазят локално в **IndexedDB**. По желание
-потребителят може да свърже **Google Drive** или **резервно копие в Облака
-(Supabase Storage)** за автоматични облачни копия.
+потребителят може да свърже **резервно копие в Облака (Supabase Storage)** за
+автоматични облачни копия. (Google Drive беше премахнат на 2026-12-03 — §16.)
 
 Основни възможности:
 
@@ -34,7 +34,7 @@
 - „Месечна проверка“ — правила „за месеца трябва да има поне N транзакции от този вид“, проверка на предходния месец при отваряне (§6.8)
 - Импорт/експорт към Excel (`.xlsx`)
 - Локални резервни копия (`.json`) и възстановяване с обработка на конфликти
-- Облачни резервни копия: Google Drive и Supabase Storage
+- Облачни резервни копия: Облак (Supabase Storage, вход с имейл и парола)
 - Напомняне за резервно копие на конфигурируем интервал
 - Многоезичен потребителски интерфейс: само български
 
@@ -46,7 +46,7 @@
 обновява ръководството; поправки само в кода или в документите, без видима промяна — без нова версия.
 Одит 2026-10 (много поправки една след друга) е отбелязан с една нова версия накрая — 1.9.8.
 Поправките на регресиите след одита (Р-02, Р-03, Р-01) са под 1.9.9 — вдигната с Р-02; следващите
-от тях не я вдигат отново, ако между тях няма публикуване.
+от тях не я вдигат отново, ако между тях няма публикуване. Премахването на Google Drive — 1.9.10.
 
 ---
 
@@ -71,8 +71,8 @@
 ### Защитни заглавия — `vercel.json`
 
 Във Vercel всеки отговор получава заглавия от `vercel.json` (само там — локалният `npm run dev`/`preview` ги няма):
-`Content-Security-Policy` (скриптове само от същия адрес; връзки само към `'self'`, `https://*.supabase.co` и
-`https://www.googleapis.com`; без `<object>` и вграждане в чужда страница), `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy` (скриптове само от същия адрес; връзки само към `'self'` и `https://*.supabase.co`
+(`https://www.googleapis.com` е махнат заедно с Google Drive, 2026-12-03); без `<object>` и вграждане в чужда страница), `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy` (без камера,
 микрофон, местоположение, плащания). Ако приложението започне да ползва друг външен адрес (шрифт, друга услуга, друг
 домейн на Supabase), той трябва да се добави в `connect-src`/`img-src`/`font-src`, иначе браузърът ще го блокира.
@@ -110,7 +110,7 @@ VITE_SUPABASE_ANON_KEY=<anon/public ключ>
 Използват се само в [`src/utils/supabase.js`](src/utils/supabase.js). Ако липсват, са празни
 или адресът не е валиден `http(s)`, `createClient` не се вика (с `undefined` хвърля „supabaseUrl is
 required“ още при зареждането — бял екран): `supabase` е „празна връзка“, `cloudConfigured` е `false`,
-а в панела „Данни“ вместо „Google Drive“ и „Облак“ излиза `CloudNotConfiguredNotice` с текст за човека,
+а в панела „Данни“ вместо „Облак“ излиза `CloudNotConfiguredNotice` с текст за човека,
 който поддържа приложението (§7.4, одит 2026-10, 7-11). Останалото (транзакции, Excel, резервно копие
 във файл) работи. Стойностите се вграждат при построяването — без ново публикуване нищо не се променя.
 
@@ -132,8 +132,9 @@ required“ още при зареждането — бял екран): `supaba
 
 За да работи облачната част, в Supabase проекта трябва да има:
 
-- **Auth**: включен Email провайдър и Google OAuth провайдър (със Scope
-  `https://www.googleapis.com/auth/drive.file`). Redirect URL = `window.location.origin`.
+- **Auth**: включен Email провайдър. Redirect URL = `window.location.origin` (линковете от имейл —
+  смяна на парола). Регистрациите са затворени (§7.5). Google OAuth провайдърът вече не е нужен
+  (Google Drive е премахнат 2026-12-03) — по желание се изключва в Authentication → Sign In / Providers.
 - **Storage bucket** с име `finances-backup` и политики (RLS), които позволяват на
   вписан потребител да чете/пише/трие само в папка `"<неговото user id>/"`.
 
@@ -152,7 +153,7 @@ required“ още при зареждането — бял екран): `supaba
         ┌────────────┬────────────┬────┴───────┬────────────┬─────────────┐
         ▼            ▼            ▼            ▼            ▼             ▼
   useProfiles  useTransactions useCategories useBudgets useCurrency  useRecurring
-  useSavedFilters  useMonthlyChecks  useGoogleDrive  useSupabaseStorage
+  useSavedFilters  useMonthlyChecks  useSupabaseStorage
         │            │            │            │            │             │
         └────────────┴──────┬─────┴────────────┴────────────┴─────────────┘
                             ▼
@@ -242,29 +243,27 @@ required“ още при зареждането — бял екран): `supaba
 | `backup_reminder_interval` | `"off"|"weekly"|"monthly"|"quarterly"` | Интервал за напомняне за резервно копие |
 | `last_backup_reminder_date` | ISO дата | Кога за последно е показано напомнянето |
 | `last_local_backup_date` | ISO дата | Кога за последно е свалян локален `.json` |
-| `last_drive_upload_date` | ISO дата | Последно качване в Google Drive |
 | `last_supabase_upload_date` | ISO дата | Последно качване в Облака |
-| `google_drive_settings` | JSON `{ autoSync }` | Режим на авто-качване за Drive (`off`/`onChange`/`daily`) |
-| `supabase_storage_settings` | JSON `{ autoSync }` | Режим на авто-качване за Облака |
+| `supabase_storage_settings` | JSON `{ autoSync }` | Режим на авто-качване за Облака (`off`/`onChange`/`daily`) |
 | `supabase_storage_enabled` | `"true"`/`"false"` | Активирано ли е резервното копие в Облака |
-| `drive_daily_backup_last` | `YYYY-MM-DD` | Ден на последното „daily“ качване в Drive |
 | `supabase_daily_backup_last` | `YYYY-MM-DD` | Ден на последното „daily“ качване в Облака |
-| `cross_service_switch_expected_until` | timestamp (ms) | До кога умишлено превключване Drive↔Облак да не показва „разкачени сте“ |
 | `pending_transactions_flush` | JSON `{ profileId, ts, transactions }` | Последните незаписани транзакции при скриване/затваряне на таба; записват се при следващото зареждане на профила и се трият след успешен запис (§6.2) |
-| `google_drive_token` | JSON `{ token, expiresAt }` | Ключът за Google Drive (`provider_token`), пазен отделно от Supabase сесията; важи ~55 мин (§7.7) |
-| `google_oauth_pending` | timestamp (ms) | „Този раздел тръгна към Google“ — само тогава грешка в адреса след връщането се чете като отказ (до 15 мин, §7.7) |
-| `drive_last_upload_counts` / `supabase_last_upload_counts` | JSON `{ [profileId]: брой }` | Брой транзакции по профил при последното успешно качване — за пазача при рязко намаляване (§9.2) |
-| `drive_deleted_all_profiles` / `supabase_deleted_all_profiles` | JSON `{ [profileId]: брой }` | Профили след „Изтрий всички данни“ с броя транзакции преди изтриването; докато са по-малко, качването пита (§9.2) |
-| `drive_unsynced_change_at` / `supabase_unsynced_change_at` | JSON `{ [profileId]: timestamp }` | Некачени промени по профил при „При всяка промяна“ — качват се при връщане на интернета, свързване или отваряне (§9.2) |
-| `drive_existing_copy_answered` / `supabase_existing_copy_answered` | ISO дата | Отговорено е „Възстанови“ на въпроса за съществуващо копие при първо качване от устройството (§9.3) |
+| `supabase_last_upload_counts` | JSON `{ [profileId]: брой }` | Брой транзакции по профил при последното успешно качване — за пазача при рязко намаляване (§9.2) |
+| `supabase_deleted_all_profiles` | JSON `{ [profileId]: брой }` | Профили след „Изтрий всички данни“ с броя транзакции преди изтриването; докато са по-малко, качването пита (§9.2) |
+| `supabase_unsynced_change_at` | JSON `{ [profileId]: timestamp }` | Некачени промени по профил при „При всяка промяна“ — качват се при връщане на интернета, свързване или отваряне (§9.2) |
+| `supabase_existing_copy_answered` | ISO дата | Отговорено е „Възстанови“ на въпроса за съществуващо копие при първо качване от устройството (§9.3) |
 | `monthly_check_shown_day` | JSON `{ [profileId]: "ДД/ММ/ГГГГ" }` | „Месечна проверка“: денят, в който автоматичният прозорец е показан за профила — най-много веднъж на ден (§6.8) |
 | `monthly_check_ok_month` | JSON `{ [profileId]: "ГГГГ-ММ" }` | „Месечна проверка“: проверяваният месец, за който е показано зеленото „всичко е въведено ✓“ — веднъж за месеца (§6.8) |
+
+Записите на премахнатия Google Drive (`google_drive_token`, `google_drive_settings`, `drive_daily_backup_last`,
+`last_drive_upload_date`, `drive_last_upload_counts`, `drive_deleted_all_profiles`, `drive_existing_copy_answered`,
+`drive_unsynced_change_at`, `cross_service_switch_expected_until`) се трият при всяко стартиране (§7.7).
 
 ### 5.2.1 sessionStorage ключове
 
 | Ключ | Тип / стойност | Смисъл |
 |---|---|---|
-| `pending_auto_upload_notice_drive` | `"1"` / липсва | Маркер, зададен точно преди клик на „Свържи с Google Drive“; ползва се от модала за напомняне за авто-качване — вижте §9.2.1 |
+| — | — | Приложението вече не пише в sessionStorage. Записите на премахнатия Google Drive (`pending_auto_upload_notice_drive`, `google_oauth_pending`) се трият при стартиране (§7.7) |
 
 ### 5.3 Формат на резервното копие (`.json`)
 
@@ -298,7 +297,7 @@ required“ още при зареждането — бял екран): `supaba
 „По подразбиране“.
 
 `importBackup()` само чете JSON-а. Проверката е във `validateAndMigrateBackup()`
-(`utils/backup.js`) — обща за файл, Google Drive и Облака (одит 2026-10, 2А-06, 2А-20,
+(`utils/backup.js`) — обща за файл и Облака (одит 2026-10, 2А-06, 2А-20,
 3-15): задължителни са масивите `transactions`, `expenseCategories`,
 `incomeCategories`; незадължителните списъци (`savedFilters`, `recurringItems`,
 `monthlyChecks`) остават липсващи, ако ги няма (тогава възстановяването не ги пипа);
@@ -567,7 +566,7 @@ required“ още при зареждането — бял екран): `supaba
   `description`, `minCount`, `warnIfMore`, `active`, `skippedMonths`; `startMonth` не се сравнява);
   копие без правила — без разлики. `hasRestoreLoss` брои изчезващите и променените правила;
   `RestoreLossModal` ги показва („Месечна проверка: …“ и три списъка в „Покажи всички разлики“).
-- Авто-качването (Drive и Облак) чака `monthlyChecksLoaded`, а `monthlyChecks` е в моментната снимка
+- Авто-качването в Облака чака `monthlyChecksLoaded`, а `monthlyChecks` е в моментната снимка
   — промяна само в правило също се качва.
 
 Решения на потребителя (2026-11): проверява се само предходният календарен месец; „поне N“;
@@ -600,8 +599,8 @@ required“ още при зареждането — бял екран): `supaba
   `profileFileSuffix` (§7.16).
 - `importBackup(file)` — `FileReader` → `JSON.parse`. Връща промис със суровите
   данни или отхвърля с четимо съобщение.
-- `validateAndMigrateBackup(raw)` — проверка и уеднаквяване на копието, обща за файл,
-  Google Drive и Облака; при негодно копие хвърля с текст за потребителя (виж §5.3).
+- `validateAndMigrateBackup(raw)` — проверка и уеднаквяване на копието, обща за файл
+  и Облака; при негодно копие хвърля с текст за потребителя (виж §5.3).
 - Свалянето: връзката е в страницата по време на клика, а файлът се освобождава след
   60 s — Safari на iPhone започва свалянето по-късно (одит 2026-10, 5-19б).
 
@@ -609,11 +608,11 @@ required“ още при зареждането — бял екран): `supaba
 `createClient(VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY)` — единствен споделен клиент. Експортира и
 `cloudConfigured` (двете стойности са налични, адресът е `http(s)`). При `false` `supabase` е „празна
 връзка“ (`createUnavailableClient`): `getSession` → няма сесия, `onAuthStateChange` → празен абонамент,
-`signOut` → успех, останалите (`signInWithOAuth`, `signInWithPassword`, `signUp`, `getUser`,
+`signOut` → успех, останалите (`signInWithPassword`, `signUp`, `getUser`,
 `resetPasswordForEmail`, `updateUser`, всяко действие на `storage`) връщат `{ data: null, error }` със
-„Облакът и Google Drive не са включени в тази версия на приложението.“ — така приложението тръгва, а
+„Облакът не е включен в тази версия на приложението.“ — така приложението тръгва, а
 извикващите (които вече обработват `error`) не се променят. `App.jsx` чете `cloudConfigured` и показва
-`CloudNotConfiguredNotice` вместо двата раздела (одит 2026-10, 7-11).
+`CloudNotConfiguredNotice` вместо раздела „Облак“ (одит 2026-10, 7-11).
 
 ### 7.5 `supabaseAuth.js`
 
@@ -629,7 +628,10 @@ required“ още при зареждането — бял екран): `supaba
   `supabase.auth.onAuthStateChange` получава събитие `PASSWORD_RECOVERY` →
   `useSupabaseStorage` вдига `showNewPassword` (форма за нова парола) →
   `updatePassword()` вика `supabase.auth.updateUser({ password })`. Развален или
-  изтекъл линк (грешка в адреса) се съобщава и се маха от адреса (3-14б).
+  изтекъл линк (грешка в адреса) се съобщава и се маха от адреса (3-14б):
+  `takeCloudLinkError()` в `supabaseAuth.js` (до 2026-12-03 беше в `googleDrive.js` и
+  различаваше грешка от вход с Google по белега `google_oauth_pending`; без Google всяка грешка в
+  адреса е от линк от имейл).
 - Грешките при вход/регистрация/парола минават през
   `useSupabaseStorage.translateSupabaseError(msg)` (англ. → бълг.); грешките при
   качване — през `translateStorageError` в `supabaseStorage.js`.
@@ -654,40 +656,26 @@ required“ още при зареждането — бял екран): `supaba
   `downloadBackupFileFromSupabase(fileName)` — изтегля избраното.
 - Грешка „няма връзка“ носи белег `network` — авто-качването я пропуска тихо (3-10).
 
-### 7.7 `googleDrive.js`
+### 7.7 `legacyGoogle.js` — преход след премахването на Google Drive
 
-- OAuth през Supabase: `supabase.auth.signInWithOAuth({ provider: "google",
-  options: { scopes: "…/auth/drive.file", redirectTo: origin } })`. Преди тръгването
-  се пише `localStorage["google_oauth_pending"]`: само тогава грешка в адреса след
-  връщането се чете като отказ от свързване (3-14).
-- **Ключът за Drive** (`provider_token`) идва само веднъж — веднага след вход през
-  Google — и важи 1 час. Пази се отделно от Supabase сесията (там изчезва при
-  опресняването ѝ) в `localStorage["google_drive_token"]` с ~55 мин срок. След това е
-  нужно ново свързване: при качване излиза „Връзката с Google Drive изтече“ с бутон
-  „Свържи отново“ (одит 2026-10, 3-02). Кой вход е сесията, се гледа по `amr` в
-  access token-а (`utils/authSession.js`), не по `provider_token`.
-- Папка `Finances_Backup` в Drive (без втора папка при застъпващи се първи качвания —
-  3-07). Име на файл: `Finances_Backup[_<profileName>]_DD.MM.YYYY.json`; заявките са
-  URL-кодирани и екранирани (`escapeDriveQuery`) — `&`, `#`, `+`, `%`, `'` в името не
-  чупят търсенето (3-05).
-- **Датирани копия:** по едно на ден (днешното се презаписва с `PATCH`, иначе нов
-  файл), пазят се последните 14; по-старите отиват в кошчето на Drive (7-01).
-  `listBackupsFromDrive(profileName)` → `[{ fileId, fileName, updatedAt, size }]`.
-- `checkDriveResponse` — при 401/403 хвърля „Сесията е изтекла“.
-- **Google OAuth „тестов режим“**: приложението е в тестов режим на OAuth consent
-  екрана; нови потребители трябва да се добавят ръчно в Google Cloud Console →
-  OAuth consent screen → Test users, иначе входът се отказва.
-- При връзка с Google Drive **финансовите данни не отиват в Supabase** — Supabase
-  служи само за OAuth. Сесия от вход през Google не се брои за връзка с Облака, а
-  преминаването към Drive изрично деактивира Облака (3-02).
+Google Drive е премахнат на 2026-12-03 (ключът за Drive важеше ~1 час и не можеше да се подновява
+без сървър — автоматичното качване реално не работеше). Файлът държи само нужното за прехода на
+устройство, на което Drive е бил свързан:
 
-### 7.8 `crossServiceSwitch.js`
+- `clearLegacyDriveKeys()` — трие записите на Drive в localStorage и sessionStorage (списъкът — §5.2,
+  §5.2.1). Ключовете на Облака (`supabase_*`) не се пипат. Вика се при всяко стартиране от
+  `useSupabaseStorage` (на чисто устройство не прави нищо).
+- `isGoogleSession(session)` — Supabase сесията е от вход през Google (`provider_token` или `amr`
+  съдържа `oauth` в access token-а; `amr` се пази при опресняване). `useSupabaseStorage` никога не я
+  брои за вход в Облака (иначе копията биха отивали в папката на Google потребителя), а при старт
+  излиза от нея само на това устройство (`signOutFromSupabase`, `scope: "local"`), без съобщение
+  „връзката беше прекъсната“ (`selfDisconnectUntilRef`). Без интернет изходът не става — опитва се
+  пак при следващото отваряне; дотогава Облакът е „не сте вписани“.
 
-- `markExpectedServiceSwitch()` → записва `Date.now() + 15000` в
-  `localStorage["cross_service_switch_expected_until"]`.
-- `isExpectedServiceSwitch()` → `true`, ако още не е изтекло.
-- Пази се в localStorage (не в паметта), за да преживее презареждането при Google
-  OAuth redirect.
+### 7.8 (премахнат) `crossServiceSwitch.js`
+
+Маркерът за очаквано превключване Drive↔Облак е премахнат заедно с Drive (2026-12-03). Съобщението
+„Връзката с Облака беше прекъсната“ се пази само от `selfDisconnectUntilRef` (собствен изход).
 
 ### 7.9 `excel.js`
 
@@ -713,11 +701,9 @@ required“ още при зареждането — бял екран): `supaba
 - `exportMonthlyStatsToExcel(transactions, rollingMonths, profileName)` — обвит в
   `setTimeout`, за да не блокира UI при много данни.
 
-### 7.10 `authSession.js`
+### 7.10 (премахнат) `authSession.js`
 
-- `isGoogleSession(session)` — сесията е от вход през Google (връзка с Drive), а не с
-  имейл (Облак). Гледа `amr` в access token-а (пази се при опресняване); `provider_token`
-  не се ползва, защото изчезва при първото опресняване (одит 2026-10, 3-02).
+`isGoogleSession` е преместена в `legacyGoogle.js` (§7.7), 2026-12-03.
 
 ### 7.11 `categoryMatch.js`
 
@@ -791,7 +777,7 @@ required“ още при зареждането — бял екран): `supaba
 
 ## 8. Компоненти (`src/components/`)
 
-`App.jsx` (≈3860 реда към 2026-12-02) е единственият контейнер. Държи цялото модално състояние и
+`App.jsx` (≈3600 реда към 2026-12-03) е единственият контейнер. Държи цялото модално състояние и
 логиката по възстановяване. Останалите компоненти са презентационни + локален
 state.
 
@@ -815,11 +801,11 @@ state.
 | `ChartsModal` | 4 режима: Общо, Rolling avg (Общо/По категории), По категории, Pie chart; по категории — превключвател „Разходи / Приходи“ и до 10 линии + „Останалите N категории“ (§15) | — |
 | `ImportExportModal` | Импорт/експорт Excel (`mode = "import" | "export"`) | Потвърждение при импорт (замества транзакциите на отворения профил) |
 | `RestoreLossModal` | „Ще бъдат изтрити или променени данни“ преди „Замести“ при възстановяване (§10.4) | **Да** — „Изтрий и възстанови“ / „Обедини вместо това“ / „Назад“ |
-| `CloudNotConfiguredNotice` | В панела „Данни“ вместо „Google Drive“ и „Облак“, когато липсват настройките за връзка (`.env`) — §3, §7.4 | Не — само информационно поле с `select-all` текст за човека, който поддържа приложението |
+| `CloudNotConfiguredNotice` | В панела „Данни“ вместо „Облак“, когато липсват настройките за връзка (`.env`) — §3, §7.4 | Не — само информационно поле с `select-all` текст за човека, който поддържа приложението |
 | `ErrorBoundary` | Аварийният екран „Нещо се обърка“ при грешка по време на рендер: „Презареди“ и „Свали резервно копие“ направо от базата (одит 2026-10, 7-07) | — |
 | `DateInput` | Поле за дата, разделено на ДД/ММ/ГГГГ с авто-фокус | — |
 | `Modal` | Общата рамка на всички прозорци — и тези в `App.jsx` (фон, карта, скрол, фокус, Escape) — виж по-долу | — |
-| `UserGuideModal` | Ръководство за потребителя (20 разгъваеми секции; „Месечна проверка“ — секция 10) | — |
+| `UserGuideModal` | Ръководство за потребителя (19 разгъваеми секции; Облакът — секция 19; „Месечна проверка“ — секция 10) | — |
 
 Общ визуален шаблон за модал: `fixed inset-0 bg-black/40 … z-50`, карта
 `bg-blue-50 rounded-2xl shadow-xl max-w-sm`, ограничена височина (`max-h-[90dvh]` и
@@ -838,7 +824,7 @@ onClose={…} z="z-50" className="…карта…">` рисува фона и �
 в `ProfileModal`), прозорецът не се затваря. (5) „Назад“ (Android, жест на iPhone, бутонът на браузъра) затваря най-горния прозорец: всеки отворен прозорец добавя запис в историята (`history.pushState({ modalDepth })`, адресът не се променя); „Назад“ го маха и вика `onClose`; при затваряне с бутон или Escape записът се маха тихо с `history.go(-N)` (един път за всички затворени едновременно; `popstate` от него се прескача, `ignorePops`; след прескочения `popstate` историята се привежда в ред с `reconcile` след 100 ms — ако друг прозорец се е отворил, докато връщането още е пътувало (напр. „Повтарящи се“ → „Затвори“ → „Чакащи“), то е изтрило и неговия запис — Р-01). Прозорец без `onClose` (идва запис; задължителният избор на профил при 0 профила) пази записа — „Назад“ не прави нищо, а записът се връща на мястото си (`reconcile`). След презареждане с отворен прозорец белегът на текущия запис се маха при зареждане. Фонът не затваря прозореца. Escape прави същото като
 „Затвори“/„Откажи“/„Назад“ на съответния прозорец (при `PendingRecurringModal` — „Затвори“ = отлагане).
 Списъкът с отворените прозорци (стекът, по който Escape и „Назад“ реагират само на горния) е в `src/utils/modalStack.js` (`hasOpenModal()` — вж. „Обнови“ в §11). **На телефон** (`@media (pointer: coarse)` в `src/index.css`, одит 2026-10, В4-5, 6-18б): полетата (`input`, `select`, `textarea`, без отметки/радио/файл) са на 16 px — под това iOS Safari приближава страницата при фокус; класът `icon-btn` (иконен бутон: ✕ в заглавията на прозорците, молив/кошче/превключвател в списъците, „×“ на банерите и тостовете) е поне 40×40 px; `hit-area` увеличава само зоната за докосване на малките ✕ в „чиповете“ и в търсенето (псевдоелемент, външният вид не се променя); `touch-btn` е поне 40 px височина за малките текстови бутони („Да, изтрий“/„Не, откажи“ в историята, профилите, повтарящите се и „Месечна проверка“, бутоните в прозореца за изтриване на категория, „Зареди“ при запазените филтри, „Опитай пак“, „Не очаквам за…“; беше ~28 px). На десктоп нищо от това не се прилага. Иконните бутони имат `aria-label` („Затвори“, „Откажи“, „Запази“, „Редактирай“, „Изтрий“, „Премахни …“). Текстовите полета в ред с бутони са `flex-1 min-w-0` — иначе 16 px шрифтът ги прави по-широки от прозореца. Всички прозорци на приложението — и тези в `App.jsx` — минават през `Modal` (`z` е `z-50`, `z-[100]`, `z-[110]` или `z-[115]`). Екранът „Възстановяване…“ е `role="alertdialog"` с `busy` (`aria-busy`) и без `onClose`. Слоеве (`z-index`): прозорци `z-50`;
-съобщения за Drive/Облака, тостове и прозорците за състояние `z-[100]`; общият
+съобщения на Облака, тостове и прозорците за състояние `z-[100]`; общият
 прозорец за потвърждение (`confirmDialog`) `z-[110]`; екранът „Възстановяване…“
 `z-[115]`; стекът от банери горе (грешка при запис, втори раздел, нова
 версия) `z-[121]` — страницата и прозорците започват под него (6-01).
@@ -847,35 +833,29 @@ onClose={…} z="z-50" className="…карта…">` рисува фона и �
 
 ## 9. Облачна синхронизация
 
-### 9.1 Споделена връзка Drive ↔ Облак
+### 9.1 Облакът — единствената облачна услуга
 
-И двете услуги ползват **един и същ Supabase Auth сесиен обект**. Кой вход е
-сесията, казва `isGoogleSession` (`utils/authSession.js`, по `amr` в access token-а):
+До 2026-12-03 имаше и Google Drive (вход през Google с OAuth в същия Supabase Auth), а двете услуги
+не можеха да са свързани едновременно (`showCrossServiceWarning`, `crossServiceSwitch.js`). Drive е
+премахнат; остава само Облакът — вход с **имейл/парола**. Сесия от вход през Google, останала на
+устройство от Drive, не се брои за вход в Облака и при старт се прекратява на това устройство (§7.7).
 
-- Вход през **Google** → **Google Drive**. Ключът за Drive се пази отделно
-  (`google_drive_token`, ~55 мин) — сесията не губи „Drive“ при опресняване (§7.7).
-- Вход с **имейл/парола** → **Облак**. `useSupabaseStorage` брои за връзка само сесия,
-  която не е от Google.
+`useSupabaseStorage` пази `selfDisconnectUntilRef` (5 s) за собствен изход и тогава не показва
+„Връзката с Облака беше прекъсната“.
 
-Следствие: **само една от двете услуги може да е активна.** Свързването с едната
-изключва другата. `App.jsx` показва `showCrossServiceWarning` (`"toDrive"` /
-`"toSupabase"`) с изрично потвърждение, преди да превключи, и вика
-`markExpectedServiceSwitch()`, за да не изскочи веднага „връзката беше
-прекъсната“. Преминаването към Drive изрично деактивира Облака (`supabaseDisable`),
-за да не качва Google сесията финансови данни в Supabase (одит 2026-10, 3-02).
-
-Двата hook-а пазят `selfDisconnectUntilRef` (5 s) за собствено предизвикано
-изключване и проверяват `isExpectedServiceSwitch()` (15 s), преди да покажат
-съобщение „връзката беше прекъсната“.
+Структурите в `App.jsx`, които са „по услуга“ (`autoUploadPausedRef`, `uploadQueueRef`,
+`UPLOAD_COUNTS_KEYS`, `UNSYNCED_KEYS` … и параметърът `service` на `autoUploadWithGuard`,
+`existingCopyDialog`, `restoreFromCloud`), са останали с един ключ — `supabase`. Не са опростени
+нарочно: през тях минават поправките на Р-02 и Р-03, а опростяването не дава нищо видимо
+(`docs/audit/AUDIT_STATUS.md`, „не се добавят“).
 
 ### 9.2 Режими на автоматично качване
 
-И за Drive, и за Облака (`autoSync`): `"off"` | `"onChange"` | `"daily"`. Пази се в
-`localStorage` (`google_drive_settings` / `supabase_storage_settings` като JSON
-`{ autoSync }`). Обратна съвместимост: стара булева стойност → `onChange`/`off`.
+За Облака (`autoSync`): `"off"` | `"onChange"` | `"daily"`. Пази се в
+`localStorage` (`supabase_storage_settings` като JSON `{ autoSync }`).
 По подразбиране е `"off"` (виж §9.2.1).
 
-Ефектите в `App.jsx` (два отделни, по един за услуга) чакат всички `isLoaded` флагове
+Ефектът в `App.jsx` чака всички `isLoaded` флагове
 (§4) и следят снапшот от `[transactions, expenseCategories, incomeCategories,
 savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks]` —
 всичко, което влиза в копието (одит 2026-10, 3-09).
@@ -892,7 +872,7 @@ savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks]`
 - **Пропуска се, ако:** не всичко е заредено; тече възстановяване (`pendingBackup`);
   услугата не е свързана; няма транзакции и профилите са ≤ 1; липсва име на активния
   профил; няма интернет (`navigator.onLine === false` — без опит и без прозорец за
-  грешка, 3-10). Drive без валиден ключ → „Свържи отново“ веднъж на отваряне, без опит.
+  грешка, 3-10).
 - **Пазачи (`autoUploadWithGuard`):**
   - първо качване от устройството (няма дата на последно качване, брой транзакции от
     пазача и отговор „Възстанови“) и в облака вече има копие на профила → не качва, а
@@ -919,7 +899,7 @@ savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks]`
   пропуска остатъка от старото (3-07).
 - След възстановяване авто-качването не качва само: при „При всяка промяна“ се пита
   „Да кача ли възстановените данни?“ (§10.4).
-- Облакът и Drive пазят по 14 датирани копия на профил (§7.6, §7.7), затова лошо
+- Облакът пази по 14 датирани копия на профил (§7.6), затова лошо
   качване не изтрива по-старите копия.
 
 ### 9.2.1 Напомняне при свързване, ако авто-качването е изключено
@@ -932,46 +912,30 @@ savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks]`
 Ново състояние в `App.jsx`:
 
 ```js
-const [autoUploadNotice, setAutoUploadNotice] = useState(null); // 'drive' | 'supabase' | null
+const [autoUploadNotice, setAutoUploadNotice] = useState(null); // 'supabase' | null
 ```
 
 Рендерира се модал в стила на `confirmDialog` (§13), но само с бутон „Разбрах“
 (без „Откажи“) — показва се веднага след **реално** свързване, не и при обикновено
-презареждане на страница с вече активна сесия:
+презареждане на страница с вече активна сесия: вход/регистрация (`connectWithEmail`) и
+„Активирай резервно копие в Облака“ (`enable`) стават без пренасочване, в рамките на същия
+рендер цикъл. `useRef` (`prevSupabaseEnabledRef`) пази предишната стойност на `supabaseEnabled`;
+ефект сравнява стар/нов `enabled` при всяка промяна и показва `autoUploadNotice = "supabase"` само
+при истински преход `false → true` (не и при mount с вече `enabled: true` от localStorage), ако
+`autoSync` е `"off"`.
 
-- **Google Drive** — свързването минава през `signInWithOAuth` пренасочване
-  (§9.1), т.е. страницата се презарежда изцяло и `driveConnected` тръгва от
-  `false` при всяко зареждане, независимо дали е ново свързване или просто отворен
-  таб с вече активна сесия. За да се различат двата случая, бутонът „Свържи с
-  Google Drive“ пише `sessionStorage.setItem("pending_auto_upload_notice_drive", "1")`
-  точно преди `driveConnect()`. Ефект следи `driveConnected` + `driveAutoSync`: ако
-  `driveConnected === true` и флагът е налице, маха флага и — ако
-  `driveAutoSync === "off"` — показва `autoUploadNotice = "drive"`.
-- **Облак (Supabase)** — вход/регистрация (`connectWithEmail`) и „Активирай
-  резервно копие в Облака“ (`enable`) стават без пренасочване, в рамките на същия
-  рендер цикъл, затова не е нужен `sessionStorage`. `useRef` (`prevSupabaseEnabledRef`)
-  пази предишната стойност на `supabaseEnabled`; ефект сравнява стар/нов `enabled`
-  при всяка промяна и показва `autoUploadNotice = "supabase"` само при истински
-  преход `false → true` (не и при mount с вече `enabled: true` от localStorage).
-
-Прозорецът е озаглавен „Свързано с Google Drive“ / „Свързано с Облака“ с текст
-„Още една стъпка“. Флагът за Drive се пише и при преминаване от Облака към Drive през
-`showCrossServiceWarning` (одит 2026-10, 3-14).
-
-Причина да не се следи директно `driveConnected`/`supabaseEnabled` без флаг/`ref`:
-и двете стойности стават `true` и при обикновено отваряне на приложението от вече
-свързан потребител — модалът би изскачал при всяко зареждане, не само при
-реално свързване.
+Прозорецът е озаглавен „Свързано с Облака“ с текст „Още една стъпка“. (До 2026-12-03 имаше и
+вариант за Google Drive с белег `pending_auto_upload_notice_drive` в sessionStorage — премахнат.)
 
 ### 9.3 Ръчни действия
 
-- `handleDriveUpload` / `handleSupabaseUpload` → `buildBackupData()` → през
+- `handleSupabaseUpload` → `buildBackupData()` → през
   `manualUploadWithGuard`: при първо качване от устройството и съществуващо копие в
   облака — „Възстанови“ / „Качи все пак“; при „Изтрий всички данни“ или рязък спад —
   потвърждение (същите пазачи като в §9.2). При успех се обновява датата на последно
   качване. Ако данните на устройството не могат да се прочетат — съобщение, нищо не се
   качва.
-- „Възстанови от Google Drive/Облака“ → списък с копията на профила (по име): едно —
+- „Възстанови от облака“ → списък с копията на профила (по име): едно —
   направо, повече — избор по дата и размер (`cloudBackupChoices`). Избраното се
   изтегля и минава през **същото начало като файла** — `beginRestore` →
   `validateAndMigrateBackup` → `normalizeBackupProfileIds` (одит 2026-10, 2А-06).
@@ -1012,7 +976,7 @@ id, ако id-то на локалния е на друг профил в коп
 
 ### 10.4 Поток на възстановяване
 
-1. `beginRestore(rawData, source)` — обща за файл, Drive и Облака:
+1. `beginRestore(rawData, source)` — обща за файл и Облака:
    `validateAndMigrateBackup` → `normalizeBackupProfileIds`. Профил, който го има и на
    устройството, пази **локалното** име и дата на създаване (2А-13, 2Б-03). Профилите
    се делят на **съвпадащи** (по id) и **нови**. Състоянието (вкл. `pendingBackup`,
@@ -1065,7 +1029,7 @@ id, ако id-то на локалния е на друг профил в коп
 
 Рефове за оркестрация: `pendingNewProfilesRef`, `completedRestoreProfilesRef`,
 `restoreCurrentProfileRef`, `restoreMergePlanRef`, `restoreBusyRef`,
-`restoreUploadAskRef`, `restoreUnsyncedRef`, `restoreAskPendingRef`, `restoreChangedRef`, `driveSnapshotRef`, `supabaseSnapshotRef`, `backupFileRef`.
+`restoreUploadAskRef`, `restoreUnsyncedRef`, `restoreAskPendingRef`, `restoreChangedRef`, `supabaseSnapshotRef`, `backupFileRef`.
 
 ### 10.5 Напомняне за резервно копие
 
@@ -1161,24 +1125,18 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 
 | Действие | Тригер в кода | `tone` | Ефект при потвърждение |
 |---|---|---|---|
-| „Изключи Google Drive“ | бутон, `onClick` | `danger` | `driveDisconnect` (`useGoogleDrive.disconnect`) |
 | „Деактивирай резервно копие“ (Облак) | бутон, `onClick` | `warning` | `supabaseDisable` (`useSupabaseStorage.disable`) |
 | „Изход от облака“ | бутон, `onClick` | `danger` | `supabaseDisconnect` (`useSupabaseStorage.disconnectSupabase`) |
 | „Напомняне за резервно копие“ — смяна на интервала | радио, `onChange` | `warning` | `localStorage["backup_reminder_interval"] = value` + `setBackupReminderInterval(value)` |
-| „Автоматично качване“ (Google Drive) — всяка смяна | радио, `onChange` | `warning` | `driveToggleAutoSync(value)` |
 | „Автоматично качване“ (Облак) — всяка смяна | радио, `onChange` | `warning` | `supabaseToggleAutoSync(value)` |
 
-Съобщенията за „Изключи Google Drive“ и „Изход от облака“ нямат изречение за „другата
-услуга“: двете не могат да са свързани едновременно (§9.1), затова условията за него (и
-оранжевите редове „Ще изключи и …“) са махнати като мъртъв код (одит 2026-10, Г-б).
-Предупреждението при свързване на другата услуга (`showCrossServiceWarning`) остава.
+„Изключи Google Drive“, „Автоматично качване (Google Drive)“ и предупреждението при свързване на
+другата услуга (`showCrossServiceWarning`) са премахнати заедно с Drive (2026-12-03).
 
 ### 13.4 Умишлено НЕ са с потвърждение
 
-- „Активирай резервно копие в Облака“ и бутоните за свързване („Свържи с Google
-  Drive“, „Влез в облака“, „Регистрирай се“) — не са разрушителни (не губят
-  данни). Свързването при вече активна друга услуга и без това има отделно
-  предупреждение (`showCrossServiceWarning`).
+- „Активирай резервно копие в Облака“ и бутоните „Влез в облака“, „Регистрирай се“ —
+  не са разрушителни (не губят данни).
 
 ### 13.5 Вече съществуващи потвърждения (за пълнота)
 
@@ -1188,7 +1146,7 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 (`showDeleteAll`; „Да, изтрий всичко“ чака записа — при провал остава „Опитай пак“/„Затвори“, белегът
 `*_deleted_all_profiles` се слага чак след успех, 7-09б); всички стъпки на възстановяване (`showConflictModal`,
 `showRestoreConfirm`, `showRestoreDuplicates`, `showAddNewProfilesConfirm`);
-превключване между Drive и Облак (`showCrossServiceWarning`); предупреждение при
+предупреждение при
 импорт от Excel (замества всичко).
 
 ---
@@ -1197,8 +1155,9 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 
 ### 14.1 Технически дълг
 
-- `npm run lint` показва **31 проблема (26 грешки, 5 предупреждения)** към
-  2026-12-02 (в началото на одита — 40; поправките ги намаляват, нови не внасят) — правила `react-hooks/set-state-in-effect` (зареждане в ефект),
+- `npm run lint` показва **27 проблема (23 грешки, 4 предупреждения)** към
+  2026-12-03 (в началото на одита — 40; след одита — 31; с Google Drive отпаднаха 3 грешки в
+  `useGoogleDrive.js` и предупреждението за ефекта на Drive; поправките ги намаляват, нови не внасят) — правила `react-hooks/set-state-in-effect` (зареждане в ефект),
   `no-unused-vars`, `react-hooks/exhaustive-deps` (ефекти с умишлено непълни
   зависимости, за да не се пускат авто-качвания при всяко ре-рендиране),
   `react-hooks/static-components`, `react-hooks/immutability` (`buildBackupData` се
@@ -1230,8 +1189,8 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   без категория се отхвърля от валидацията.
 - **Много голям период за осредняване** в „Месечна статистика“ (> 60 месеца) —
   показва се предупреждение, но стойността не се ограничава принудително.
-- **Преименуване на профил не мести облачните файлове**: старите копия в Google
-  Drive/Облака остават под старото име; показва се само предупреждение. „Възстанови“
+- **Преименуване на профил не мести облачните файлове**: старите копия в Облака
+  остават под старото име; показва се само предупреждение. „Възстанови“
   под новото име не ги намира, докато не се качи ново.
 - **Лентата при провал на запис в IndexedDB е само уведомление** — данните, които не
   са записани, остават само в паметта. „Свали резервно копие“ чете от базата; ако тя не
@@ -1247,8 +1206,6 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   повтарящи се, филтри, правила) са отделни; при провален запис (на практика — няма място) част
   от тях остават със старото име. Нищо не се губи освен името; прозорецът казва какво точно не е
   записано и има „Опитай пак“ (Б6-1, Б6-1в).
-- **Двойни папки `Finances_Backup` в Drive от стари версии** не се сливат — качва се и се
-  възстановява от най-старата; в другата има само по-стари копия (3-07).
 - **Некачени промени отпреди белега `*_unsynced_change_at`** (стари версии) не са отбелязани —
   еднократно, качват се при следващата промяна (3-08).
 - **Много стари копия без `recurringItems`/`savedFilters`** — при „Замести“ прозорецът „Ще бъдат
@@ -1859,11 +1816,24 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   Сега те остават до отговора, а авто-качването чака (`restoreAskPendingRef`); „Не качвай“ ги маха
   (`dropUnsynced`) — §10.4.
 - `3d2c2ac` (Р-01) — тихото `history.go(-N)` на затворен прозорец изтриваше записа на прозорец,
-- `3518c96` (С-02, С-04 — прегледът на сигурността на облака, 2026-12-03) — нов `vercel.json` със защитни заглавия и CSP (§3); `ws` обновен до 8.23.1 в `package-lock.json`.
-- `9f7626d` (С-01, 2026-12-03) — затворени регистрации в Supabase + подробно съобщение при опит за регистрация (`useSupabaseStorage.js`, `App.jsx`, ръководство секция 19); §7.5.
   отворен веднага след него (`go -1, push, pop null`): `history.state` ставаше `null` при отворен прозорец и
   „Назад“ напускаше приложението. `onPopState` вече вика `setTimeout(reconcile, 100)` и при прескочено
   `popstate` — §8 (`Modal.jsx`).
+- `3518c96` (С-02, С-04 — прегледът на сигурността на облака, 2026-12-03) — нов `vercel.json` със защитни заглавия и CSP (§3); `ws` обновен до 8.23.1 в `package-lock.json`.
+- `9f7626d` (С-01, 2026-12-03) — затворени регистрации в Supabase + подробно съобщение при опит за регистрация (`useSupabaseStorage.js`, `App.jsx`, ръководство секция 20 — след премахването на Drive секция 19); §7.5.
+
+**Премахнат Google Drive (2026-12-03, „План за довършване“, Разговор 1):**
+- `65c47ef` — изтрити `googleDrive.js`, `useGoogleDrive.js`, `crossServiceSwitch.js`, `authSession.js`;
+  от `App.jsx` — панелът, прозорците („Свързването е отменено“, „Връзката с Google Drive изтече“,
+  грешките), авто-качването и ръчното качване/възстановяване за Drive и смяната Облак↔Drive (≈3950 → ≈3600
+  реда). Структурите „по услуга“ остават с ключа `supabase` (§9.1). Преход: `legacyGoogle.js` (§7.7) —
+  записите на Drive се трият, а Google сесия се прекратява на устройството, без съобщение. Грешката от линк
+  от имейл (3-14б) е в `supabaseAuth.js` (§7.5). `vercel.json` — без `googleapis.com` (§2). Ръководство
+  1.9.10 — без секция „Google Drive“ (Облакът е секция 19). Затваря С-03 (Google ключът в localStorage).
+  Проверено: lint 27 (23 грешки, 4 предупреждения — без нови), build, браузър при 375×812 с подменени
+  отговори на Supabase (преход от Google сесия, вход, авто-качване, „Запази“, „Възстанови“, „Да кача ли…“,
+  въпросът при първо качване за друг профил — Р-02, „Назад“ на „…е завършено“ и на „Ще бъдат изтрити…“,
+  два прозореца един върху друг).
 
 **Корекции на по-старите точки в този раздел:**
 - т. 32 и т. 67 — предупреждението в „Изтрий всички данни“: виж 3-03 по-горе.
@@ -1899,7 +1869,6 @@ src/
     useSavedFilters.js        # запазени филтри
     useRecurring.js           # повтарящи се транзакции + getPendingDates
     useMonthlyChecks.js       # правилата на „Месечна проверка“ по профил (store monthly_checks)
-    useGoogleDrive.js         # Google Drive връзка/качване/сваляне (OAuth през Supabase)
     useSupabaseStorage.js     # Облак: auth (имейл/парола) + Storage качване/сваляне
   utils/
     db.js                     # IndexedDB (finance_db v10), openDB, reportDBError
@@ -1908,11 +1877,9 @@ src/
     monthlyCheck.js           # „Месечна проверка“: модел, normalizeCheck, checkKey, evaluateChecks
     excel.js                  # exportToExcel / importFromExcel / exportMonthlyStatsToExcel
     supabase.js               # споделен Supabase клиент
-    supabaseAuth.js           # signUp/signIn/signOut/getSession/resetPassword
+    supabaseAuth.js           # signUp/signIn/signOut/getSession/resetPassword, takeCloudLinkError
     supabaseStorage.js        # bucket "finances-backup", именуване, upload/download
-    googleDrive.js            # Drive API: папка, качване (PATCH/POST), сваляне
-    crossServiceSwitch.js     # маркер за очаквано превключване Drive↔Облак
-    authSession.js            # isGoogleSession — вход през Google (Drive) или с имейл (Облак)
+    legacyGoogle.js           # преход след премахването на Google Drive: чистене на ключовете, isGoogleSession (§7.7)
     categoryMatch.js          # категории без значение на главни/малки букви (linkCategories, sameCategory)
     historyNote.js            # месецът на най-старата транзакция (бележка в статистиката)
     monthSums.js              # суми по тип/категория/месец с едно обхождане (Excel, „Месечна статистика“)
