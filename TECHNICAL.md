@@ -68,6 +68,20 @@
 Няма TypeScript. Няма рутер. Няма state-мениджър — състоянието се държи в
 `App.jsx` и в custom hooks.
 
+### Зависимости: `npm audit` и `overrides`
+
+`npm audit` дава **0** уязвимости към 2026-12-03 (С-04, С-04б; 22 → 0 в три комита — §16). Как се поддържа:
+- Обновявай по име, в рамките на сегашните версии: `npm update <пакет>`. **Не** пускай голямо `npm update` и
+  `npm audit fix` без имена (вдигат `react`, `recharts`, `supabase-js`, `tailwind`, `rolldown` и др.; при С-04 това беше върнато).
+  `npm audit fix --force` понижава `vite-plugin-pwa` до 1.1.0 — не се прави.
+- `package.json` има два `overrides`: `uuid` → `^11.1.1` (иска го `exceljs` със `^8.3.0`; `exceljs` вика само `v4`; 12+ е
+  само ESM, а `exceljs` ползва `require`) и `workbox-build` → `glob` `^15.0.0` (`glob` 11.1.0 тегли уязвим `minimatch` 10.x).
+  Правило „`minimatch` ≥ 11.0.8 за `glob`“ е опитано и отхвърлено: хващаше и `glob` 7.2.3 на `exceljs` (иска `minimatch` 3).
+- Лок-файлът се прави на Windows, а Vercel строи на Linux: след всяка промяна провери, че Linux пакетите на `rolldown`,
+  `lightningcss` и `@tailwindcss/oxide` са в `package-lock.json`, и пусни `npm ci --dry-run`.
+- Браузърът зарежда `exceljs` като готов файл (`exceljs/dist/exceljs.min.js`, полето `browser`), в който `uuid` 8.3.2 е вграден;
+  `overrides` го променя само в `node_modules` (за Node), не в приложението. Уязвимата част на `uuid` (`v3`/`v5`/`v6` с `buf`) не се вика.
+
 ### Защитни заглавия — `vercel.json`
 
 Във Vercel всеки отговор получава заглавия от `vercel.json` (само там — локалният `npm run dev`/`preview` ги няма):
@@ -1173,6 +1187,12 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 - Билдът предупреждава за chunk > 500 kB (един голям бъндъл, ~2.5 MB / ~700 kB
   gzip). Няма code-splitting.
 - Няма автоматизирани тестове.
+- Зависимости (С-04, С-04б): `glob` 15 е под `workbox-build`, който е писан за `glob` ^11 — build и `sw.js` са проверени
+  (същите 14 записа в кеша; различен е само редът им), но при следваща промяна на `vite-plugin-pwa` провери `sw.js` пак.
+  Ако `vite-plugin-pwa` излезе с `workbox-build`, който сам вече е поправен, `overrides` за `workbox-build` се маха.
+- Excel „Месечна статистика“ за период без данни (напр. транзакции само от текущия месец): общите редове получават формула
+  `SUM(B2:B1)` (`src/utils/excel.js:438`, без защита като на ред 159) — Excel може да покаже предупреждение за кръгова препратка.
+  Записано в `AUDIT_STATUS.md` „Остава“ (С-04б-в).
 - `package.json` `version` не отразява показваната версия (тя е в
   `UserGuideModal.jsx`, секция 1).
 
@@ -1841,6 +1861,19 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   отговори на Supabase (преход от Google сесия, вход, авто-качване, „Запази“, „Възстанови“, „Да кача ли…“,
   въпросът при първо качване за друг профил — Р-02, „Назад“ на „…е завършено“ и на „Ще бъдат изтрити…“,
   два прозореца един върху друг).
+
+**Зависимости — С-04 (остатъкът) и С-04б (2026-12-03, „План за довършване“, Разговор 2, Sonnet 5.5; `npm audit` 22 → 0):**
+- `2878532` (етап 1) — `npm update` по име за 15 пакета (`cross-spawn`, `postcss`, `nanoid`, `source-map-js`, `js-yaml`, `zod`,
+  `fast-uri`, `terser`, `serialize-javascript`, `@humanfs/node`, `baseline-browser-mapping`, `browserslist`, `@babel/core`,
+  `brace-expansion` 1.1.22/2.1.8/5.1.2, `tmp` 0.2.7); само `package-lock.json`. 22 → 7.
+- `0fc1ec8` (етап 2) — `vite` 8.0.8 → 8.1.7 (`rolldown` rc.15 → 1.1.8); `package.json`: `vite` `^8.1.7`. 7 → 6.
+- `4ee67bf` (етап 3) — `overrides`: `uuid` `^11.1.1` и `workbox-build` → `glob` `^15.0.0` (виж §2). 6 → 0.
+- Проверка на всеки етап: `npm audit`, `npm run lint` (27, без нови), `npm run build` (бъндъл 2 460 878 B, 14 записа в кеша),
+  `npm ci --dry-run`, Linux пакетите в лок-файла, dev сървър без грешки, при 375×812: „Експорт към Excel“ (файлът е прочетен в
+  Node с `exceljs` и `xlsx`: листове „2026“ и „История на транзакциите“, редове „ОБЩО ЗА МЕСЕЦА“ и „БАЛАНС“ — разходи 165,5,
+  приходи 1000, баланс 834,5), „Импорт от Excel“ със същия файл („Да, зареди“: 2 разхода, 1 приход) и „Месечна статистика“ → Excel.
+  Етап 3: още Node тест на `exceljs` със `uuid` 11.1.1 (файл с правило, което вика `v4`, се пише и чете).
+- Версията на ръководството не се вдига (няма видима промяна).
 
 **Корекции на по-старите точки в този раздел:**
 - т. 32 и т. 67 — предупреждението в „Изтрий всички данни“: виж 3-03 по-горе.
