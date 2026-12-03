@@ -435,7 +435,9 @@ export const exportMonthlyStatsToExcel = (transactions, rollingMonths = 12, prof
       let grand = 0;
       months.forEach((m, i) => {
         const cl = colLetter(i + 1);
-        applyFormulaCell(ws.getCell(cl + r), "SUM(" + cl + catsStartR + ":" + cl + (r - 1) + ")", COLOR.totalBg, monthTotals[i]);
+        // Без нито една категория диапазонът би включил самата клетка (SUM(B2:B1)) — както в основния експорт, формулата е 0 (одит 2026-12, С-04б-в)
+        const formula = catsStartR <= r - 1 ? "SUM(" + cl + catsStartR + ":" + cl + (r - 1) + ")" : "0";
+        applyFormulaCell(ws.getCell(cl + r), formula, COLOR.totalBg, monthTotals[i]);
         grand += monthTotals[i];
       });
       applyFormulaCell(ws.getCell(colLetter(months.length + 1) + r), "SUM(B" + r + ":" + colLetter(months.length) + r + ")", COLOR.totalBg, grand);
