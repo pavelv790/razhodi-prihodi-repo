@@ -68,6 +68,16 @@
 Няма TypeScript. Няма рутер. Няма state-мениджър — състоянието се държи в
 `App.jsx` и в custom hooks.
 
+### Защитни заглавия — `vercel.json`
+
+Във Vercel всеки отговор получава заглавия от `vercel.json` (само там — локалният `npm run dev`/`preview` ги няма):
+`Content-Security-Policy` (скриптове само от същия адрес; връзки само към `'self'`, `https://*.supabase.co` и
+`https://www.googleapis.com`; без `<object>` и вграждане в чужда страница), `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy` (без камера,
+микрофон, местоположение, плащания). Ако приложението започне да ползва друг външен адрес (шрифт, друга услуга, друг
+домейн на Supabase), той трябва да се добави в `connect-src`/`img-src`/`font-src`, иначе браузърът ще го блокира.
+Стилове: `'unsafe-inline'` е нужен (вградени стилове на React). Прегледът на сигурността на облака — `docs/audit/СИГУРНОСТ_ОБЛАК_2026-12-03.md`.
+
 ---
 
 ## 3. Стартиране, билд, конфигурация
@@ -1845,6 +1855,7 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   Сега те остават до отговора, а авто-качването чака (`restoreAskPendingRef`); „Не качвай“ ги маха
   (`dropUnsynced`) — §10.4.
 - `3d2c2ac` (Р-01) — тихото `history.go(-N)` на затворен прозорец изтриваше записа на прозорец,
+- (С-02, С-04 — прегледът на сигурността на облака, 2026-12-03) — нов `vercel.json` със защитни заглавия и CSP (§3); `ws` обновен до 8.23.1 в `package-lock.json`. Хешът — след комита.
   отворен веднага след него (`go -1, push, pop null`): `history.state` ставаше `null` при отворен прозорец и
   „Назад“ напускаше приложението. `onPopState` вече вика `setTimeout(reconcile, 100)` и при прескочено
   `popstate` — §8 (`Modal.jsx`).
