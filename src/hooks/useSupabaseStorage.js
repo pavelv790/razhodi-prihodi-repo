@@ -19,6 +19,24 @@ import { isExpectedServiceSwitch, markExpectedServiceSwitch } from "../utils/cro
 
 const STORAGE_KEY = "supabase_storage_settings";
 
+// Регистрациите в Supabase са затворени („Allow new users to sign up“ е изключено): Supabase отказва с
+// 422 „Signups not allowed for this instance“ (код signup_disabled). Подробно обяснение вместо английския текст
+const SIGNUPS_CLOSED_MESSAGE = `Регистрациите в Облака са затворени.
+
+Облакът е лично хранилище и нови акаунти не се създават свободно — така се пазят данните и мястото в него.
+
+Ако вече имате акаунт: не се регистрирайте отново. Натиснете „Вход“ и влезте с имейла и паролата си.
+
+Ако нямате акаунт и искате да ползвате Облака:
+1. Кажете на собственика на приложението с кой имейл искате да се регистрирате.
+2. Собственикът отваря регистрациите за кратко и ви съобщава, че е готово.
+3. Вие се регистрирате тук: „Регистрация“ → имейл и парола.
+4. Собственикът затваря регистрациите отново.
+
+За собственика: в Supabase → Authentication → Sign In / Providers → включете „Allow new users to sign up“ → „Save changes“. След регистрацията го изключете пак.
+
+Без Облак приложението работи изцяло — резервно копие във файл е винаги налично.`;
+
 export function useSupabaseStorage() {
   const [connected, setConnected] = useState(false);
   const connectedRef = useRef(false);
@@ -122,6 +140,7 @@ export function useSupabaseStorage() {
     if (msg.includes("Unable to validate email address")) return "Невалиден имейл адрес.";
     if (msg.includes("Email rate limit exceeded")) return "Твърде много опити. Опитайте по-късно.";
     if (msg.includes("Token has expired")) return "Линкът е изтекъл. Поискайте нов.";
+    if (/signups? not allowed|signup_disabled/i.test(msg)) return SIGNUPS_CLOSED_MESSAGE;
     return msg;
   };
 

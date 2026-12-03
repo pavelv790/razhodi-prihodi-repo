@@ -2970,7 +2970,7 @@ const App = () => {
                         </div>
                       )}
                       {supabaseAuthError && (
-                        <p className={`text-xs px-1 ${supabaseAuthError.startsWith("✅") ? "text-green-600" : "text-red-500"}`}>
+                        <p className={`text-xs px-1 whitespace-pre-line ${supabaseAuthError.startsWith("✅") ? "text-green-600" : "text-red-500"}`}>
                           {supabaseAuthError}
                         </p>
                       )}

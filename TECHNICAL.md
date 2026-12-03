@@ -633,6 +633,10 @@ required“ още при зареждането — бял екран): `supaba
 - Грешките при вход/регистрация/парола минават през
   `useSupabaseStorage.translateSupabaseError(msg)` (англ. → бълг.); грешките при
   качване — през `translateStorageError` в `supabaseStorage.js`.
+- Регистрациите в проекта са затворени (Supabase → Authentication → Sign In / Providers → „Allow new users to sign up“
+  изключено, 2026-12-03): отказът `422 signup_disabled` („Signups not allowed for this instance“) се превежда в подробно
+  съобщение `SIGNUPS_CLOSED_MESSAGE` (какво да направи потребителят и как собственикът отваря регистрациите за кратко);
+  в `App.jsx` грешката на панела „Облак“ е с `whitespace-pre-line`. „Confirm email“ е изключено.
 
 ### 7.6 `supabaseStorage.js`
 
@@ -1856,6 +1860,7 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   (`dropUnsynced`) — §10.4.
 - `3d2c2ac` (Р-01) — тихото `history.go(-N)` на затворен прозорец изтриваше записа на прозорец,
 - `3518c96` (С-02, С-04 — прегледът на сигурността на облака, 2026-12-03) — нов `vercel.json` със защитни заглавия и CSP (§3); `ws` обновен до 8.23.1 в `package-lock.json`.
+- (С-01, 2026-12-03) — затворени регистрации в Supabase + подробно съобщение при опит за регистрация (`useSupabaseStorage.js`, `App.jsx`, ръководство секция 19); §7.5. Хешът — след комита.
   отворен веднага след него (`go -1, push, pop null`): `history.state` ставаше `null` при отворен прозорец и
   „Назад“ напускаше приложението. `onPopState` вече вика `setTimeout(reconcile, 100)` и при прескочено
   `popstate` — §8 (`Modal.jsx`).
