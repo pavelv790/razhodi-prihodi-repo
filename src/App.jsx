@@ -485,6 +485,9 @@ const App = () => {
   const restoreUploadAskRef = useRef(null);
   // Профилите с некачени промени отпреди възстановяването, по услуга — влизат в този въпрос (3-08б)
   const restoreUnsyncedRef = useRef({ drive: [], supabase: [] });
+  // Въпросът „Да кача ли възстановените данни?“ още чака отговор: авто-качването към услугата не
+  // качва, а белезите остават в localStorage до отговора — затворено приложение не ги губи (Р-03)
+  const restoreAskPendingRef = useRef({ drive: false, supabase: false });
   // Профилите, чиито данни възстановяването е сменило („Замести“, „Обедини“, нови) — и те влизат в
   // този въпрос, иначе файлът на неактивен възстановен профил в облака остава стар (3-08в)
   const restoreChangedRef = useRef([]);
@@ -862,15 +865,11 @@ const App = () => {
     writeUnsynced(service, marks);
   };
 
-  // Маха всички белези на услугата и връща профилите, които са имали некачени промени
-  const takeUnsynced = (service) => {
-    const ids = unsyncedProfiles(service).map((p) => p.id);
-    try {
-      localStorage.removeItem(UNSYNCED_KEYS[service]);
-    } catch {
-      // белегът остава — ще се качи при следващото отваряне
-    }
-    return ids;
+  // Маха белезите на тези профили („Не качвай“ на въпроса след възстановяване, Р-03)
+  const dropUnsynced = (service, ids) => {
+    const marks = readUnsynced(service);
+    ids.forEach((id) => { delete marks[id]; });
+    writeUnsynced(service, marks);
   };
 
   // Пуска job след предишното качване към услугата (виж uploadQueueRef). Увиснала заявка не
@@ -1048,10 +1047,14 @@ const App = () => {
     if (pendingBackup) return;
     // Промяната се помни преди проверките за връзка — качва се, когато стане възможно (3-08).
     // След възстановяване, за което се пита „Да кача ли…“, некачените промени отпреди него влизат
-    // в този въпрос и не се качват сами, докато той чака.
+    // в този въпрос и не се качват сами, докато той чака; белезите им остават до отговора (Р-03).
     if (restoreEnded) {
-      if (restoreUploadAskRef.current?.includes("drive")) restoreUnsyncedRef.current.drive = takeUnsynced("drive");
+      if (restoreUploadAskRef.current?.includes("drive")) {
+        restoreUnsyncedRef.current.drive = unsyncedProfiles("drive").map((p) => p.id);
+        restoreAskPendingRef.current.drive = true;
+      }
     } else if (driveAutoSync === "onChange" && dataChanged) markUnsynced("drive", activeProfileId);
+    if (restoreAskPendingRef.current.drive) return;
     if (!driveConnected) return;
     if (transactions.length === 0 && profiles.length <= 1) return;
     if (!activeProfile?.name) return;
@@ -1105,10 +1108,14 @@ const App = () => {
     const restoreEnded = autoUploadRestoringRef.current.supabase && !pendingBackup;
     autoUploadRestoringRef.current.supabase = !!pendingBackup;
     if (pendingBackup) return;
-    // некачените промени — както при Drive (3-08)
+    // некачените промени — както при Drive (3-08, Р-03)
     if (restoreEnded) {
-      if (restoreUploadAskRef.current?.includes("supabase")) restoreUnsyncedRef.current.supabase = takeUnsynced("supabase");
+      if (restoreUploadAskRef.current?.includes("supabase")) {
+        restoreUnsyncedRef.current.supabase = unsyncedProfiles("supabase").map((p) => p.id);
+        restoreAskPendingRef.current.supabase = true;
+      }
     } else if (supabaseAutoSync === "onChange" && dataChanged) markUnsynced("supabase", activeProfileId);
+    if (restoreAskPendingRef.current.supabase) return;
     if (!supabaseConnected || !supabaseEnabled) return;
     if (transactions.length === 0 && profiles.length <= 1) return;
     if (!activeProfile?.name) return;
@@ -1927,9 +1934,12 @@ const App = () => {
     restoreUnsyncedRef.current = { drive: [], supabase: [] };
     const restoredIds = restoreChangedRef.current;
     restoreChangedRef.current = [];
-    if (!services || !activeProfile?.name) return;
+    if (!services) return;
+    // Въпросът няма да се зададе — авто-качването продължава, белезите са си на мястото (Р-03)
+    const releaseHold = () => services.forEach((s) => { restoreAskPendingRef.current[s] = false; });
+    if (!activeProfile?.name) { releaseHold(); return; }
     const backup = await backupForManualUpload(services[0]);
-    if (!backup) return;
+    if (!backup) { releaseHold(); return; }
     const profileName = activeProfile.name;
     // Отвореният профил, другите профили, сменени от възстановяването (3-08в), и профилите с некачени
     // промени отпреди възстановяването (3-08б)
@@ -1963,14 +1973,21 @@ const App = () => {
             const ok = s === "drive"
               ? await uploadToDrive(backup, p.name, p.id)
               : await uploadToSupabase(backup, p.name, p.id);
-            // Белезите са махнати преди въпроса — при провал (без интернет, изтекла връзка) профилът се
-            // отбелязва пак и се качва сам, когато стане възможно (3-08в)
+            // Успешното качване маха белега на профила; при провал (без интернет, изтекла връзка)
+            // профилът се отбелязва (и възстановеният, който белег няма) и се качва сам, когато стане
+            // възможно (3-08в)
             if (!ok) markUnsynced(s, p.id);
           }
         }
+        releaseHold();
       },
+      // „Не качвай“: облакът остава непроменен — белезите отпреди възстановяването се махат (Р-03)
       onCancel: () => {
-        services.forEach((s) => { autoUploadStoppedRef.current[s] = true; });
+        services.forEach((s) => {
+          dropUnsynced(s, unsyncedBefore[s]);
+          autoUploadStoppedRef.current[s] = true;
+        });
+        releaseHold();
       },
     });
   };
