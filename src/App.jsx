@@ -223,6 +223,9 @@ const App = () => {
   const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
   const [pendingBackup, setPendingBackup] = useState(null);
   const [cloudBackupChoices, setCloudBackupChoices] = useState(null);
+  // „Възстанови „Лични““ отвори друг профил: { name, prevName } — бележка в прозорците на
+  // възстановяването, докато то завърши или се откаже (Р-02)
+  const [restoreSwitchNote, setRestoreSwitchNote] = useState(null);
   const [showDeleteAll, setShowDeleteAll] = useState(false);
   // „Изтрий всички данни“ чака записа (одит 2026-10, 7-09б): deleteAllSaving — записът тече;
   // deleteAllFailed = { previous } — записът не мина, previous са транзакциите, които са останали в базата
@@ -488,6 +491,9 @@ const App = () => {
   // „Не качвай“ след възстановяване: авто-качването към услугата спира до следващо отваряне
   // или успешно ръчно качване (2А-09)
   const autoUploadStoppedRef = useRef({ drive: false, supabase: false });
+  // „Възстанови“ на въпроса при първо качване (existingCopyDialog): услугата, чийто въпрос се
+  // смята за отговорен, когато възстановяването от нея завърши (Р-02)
+  const existingCopyRestoreRef = useRef(null);
   // Качванията към една услуга вървят едно след друго, за да не завърши по-старо копие след
   // по-новото и да не се създадат две папки в Drive при първо качване (одит 2026-10, 3-07)
   const uploadQueueRef = useRef({ drive: Promise.resolve(), supabase: Promise.resolve() });
@@ -885,7 +891,10 @@ const App = () => {
       ? driveListBackups(profileName, { beforeUpload: true, auto })
       : supabaseListBackups(profileName, profileId, { beforeUpload: true, auto }));
 
-  const existingCopyDialog = ({ service, copies, backup, profileName, profileId, doUpload, auto }) => {
+  // step — „1 от 2“, когато авто-качването пита за няколко профила един след друг; isLast — „Качи все
+  // пак“ качва (иначе показва въпроса за следващия профил). „Възстанови“ възстановява профила, за който
+  // е въпросът, и го отваря, ако не е отвореният (Р-02)
+  const existingCopyDialog = ({ service, copies, backup, profileName, profileId, doUpload, auto, step = null, isLast = true }) => {
     const isToday = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
     const latest = copies[0]?.updatedAt
       ? new Date(copies[0].updatedAt).toLocaleDateString("bg-BG", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
@@ -895,23 +904,23 @@ const App = () => {
     const where = service === "drive" ? "В Google Drive" : "В Облака";
     const count = countTransactionsByProfile(backup)[profileId] ?? 0;
     return {
-      title: auto ? "Автоматичното качване чака" : `${where} вече има копие`,
+      title: auto ? `Автоматичното качване чака${step ? ` (${step})` : ""}` : `${where} вече има копие`,
       message:
         `${where} има ${copies.length === 1 ? "резервно копие" : `${copies.length} резервни копия`} на профил „${profileName}“${latest ? ` (последно от ${latest})` : ""}, а от това устройство още не е качвано. ` +
         "Ако сте на ново устройство, първо възстановете данните. " +
         `„Качи все пак“ качва данните от това устройство (${count} ${count === 1 ? "транзакция" : "транзакции"} на профила)` +
         (replacesToday ? " и заменя днешното копие в облака" : "") +
-        "; по-старите копия се пазят.",
-      confirmLabel: "Възстанови",
+        "; по-старите копия се пазят." +
+        (isLast ? "" : " След „Качи все пак“ идва въпросът за следващия профил — качва се чак след последния."),
+      confirmLabel: profileId === activeProfileId ? "Възстанови" : `Възстанови „${profileName}“`,
+      // „Отговорено“ се записва чак когато възстановяването завърши (finalizeRestore); дотогава
+      // авто-качването към услугата чака, а при „Откажи“ въпросът идва пак при следващото отваряне (Р-02)
       onConfirm: () => {
-        try {
-          localStorage.setItem(EXISTING_COPY_ANSWERED_KEYS[service], new Date().toISOString());
-        } catch {
-          // без запис въпросът просто ще се появи пак при следващото качване
-        }
-        autoUploadPausedRef.current[service] = false;
+        existingCopyRestoreRef.current = service;
+        autoUploadPausedRef.current[service] = true;
       },
-      restoreFrom: service, // след onConfirm прозорецът пуска restoreFromCloud(service)
+      // след onConfirm прозорецът пуска restoreFromCloud за профила от въпроса
+      restoreFrom: { service, profile: { id: profileId, name: profileName } },
       extraLabel: "Качи все пак",
       onExtra: doUpload,
       cancelLabel: auto ? "Не качвай" : "Откажи",
@@ -978,23 +987,37 @@ const App = () => {
     if (isFirstUploadFromDevice(service)) {
       if (autoUploadPausedRef.current[service] || confirmDialogRef.current) return null;
       autoUploadPausedRef.current[service] = true; // без втора проверка, докато тази чака облака
-      // Въпросът е за първия профил, който вече има копие в облака
+      // Въпрос за всеки профил, който вече има копие в облака — един след друг („1 от 2“…); качва се
+      // чак след „Качи все пак“ на последния, „Не качвай“/„Възстанови“ на който и да е не качва нищо (Р-02)
+      const withCopies = [];
       for (const p of targets) {
         const copies = await listCopiesBeforeUpload(service, p.name, p.id, { auto: true });
-        if (!copies?.length) {
-          if (copies) continue;
+        if (!copies) {
           autoUploadPausedRef.current[service] = false;
           return null;
         }
-        if (confirmDialogRef.current) { // друг прозорец се е отворил междувременно — пак при следваща промяна
-          autoUploadPausedRef.current[service] = false;
-          return null;
-        }
-        setConfirmDialog(existingCopyDialog({ service, copies, backup, profileName: p.name, profileId: p.id, doUpload, auto: true }));
+        if (copies.length) withCopies.push({ profile: p, copies });
+      }
+      if (withCopies.length === 0) {
+        autoUploadPausedRef.current[service] = false;
+        return doUpload({ auto: true });
+      }
+      if (confirmDialogRef.current) { // друг прозорец се е отворил междувременно — пак при следваща промяна
+        autoUploadPausedRef.current[service] = false;
         return null;
       }
-      autoUploadPausedRef.current[service] = false;
-      return doUpload({ auto: true });
+      const ask = (i) => {
+        const { profile, copies } = withCopies[i];
+        const isLast = i === withCopies.length - 1;
+        setConfirmDialog(existingCopyDialog({
+          service, copies, backup, profileName: profile.name, profileId: profile.id, auto: true,
+          doUpload: isLast ? doUpload : () => ask(i + 1),
+          step: withCopies.length > 1 ? `${i + 1} от ${withCopies.length}` : null,
+          isLast,
+        }));
+      };
+      ask(0);
+      return null;
     }
     const deleted = findDeletedAll(service, backup);
     const drop = deleted ? null : findUploadDrop(service, backup);
@@ -1489,6 +1512,7 @@ const App = () => {
     setRestoreSelectedDuplicates([]);
     setPendingMergeProfileId(null);
     setPendingRemainingProfiles([]);
+    setRestoreSwitchNote(null);
   };
   // Грешка по време на възстановяването: казва кои профили са приложени и кой — частично (одит 2026-10, 2А-01)
   const failRestore = (err) => {
@@ -1512,6 +1536,17 @@ const App = () => {
     ].filter(Boolean);
     restoreUploadAskRef.current = changed && askServices.length > 0 ? askServices : null;
     restoreChangedRef.current = summary.filter((r) => r.id && (r.choice === "backup" || r.choice === "merge")).map((r) => r.id);
+    // „Възстанови“ на въпроса при първо качване: чак сега въпросът е отговорен (Р-02)
+    const answeredService = existingCopyRestoreRef.current;
+    if (answeredService && answeredService === restoreSource) {
+      existingCopyRestoreRef.current = null;
+      try {
+        localStorage.setItem(EXISTING_COPY_ANSWERED_KEYS[answeredService], new Date().toISOString());
+      } catch {
+        // без запис въпросът просто ще се появи пак при следващото качване
+      }
+      autoUploadPausedRef.current[answeredService] = false;
+    }
     resetRestoreState();
     setRestoreDoneType(summary.length > 0 ? summary : [{ name: "", choice: "backup" }]);
     setShowRestoreDone(true);
@@ -1940,18 +1975,28 @@ const App = () => {
     });
   };
 
-  // „Възстанови от Google Drive / облака“: 1 копие — направо, повече — избор на дата
-  const restoreFromCloud = async (service) => {
+  // „Възстанови от Google Drive / облака“: 1 копие — направо, повече — избор на дата.
+  // target ({ id, name }) — профилът от въпроса при първо качване (Р-02): ако не е отвореният, копието
+  // се търси за него и той се отваря чак когато копието е намерено (при грешка профилът не се сменя),
+  // заедно с първия прозорец на възстановяването, в който има бележка за смяната.
+  const restoreFromCloud = async (service, target = null) => {
+    setRestoreSwitchNote(null);
+    const profile = target ?? activeProfile;
+    const switchTo = profile && profile.id !== activeProfileId ? profile : null;
     const copies = service === "drive"
-      ? await driveListBackups(activeProfile?.name)
-      : await supabaseListBackups(activeProfile?.name, activeProfileId);
+      ? await driveListBackups(profile?.name)
+      : await supabaseListBackups(profile?.name, profile?.id);
     if (!copies) return;
+    const openTarget = () => {
+      if (switchTo && switchProfile(switchTo.id)) setRestoreSwitchNote({ name: switchTo.name, prevName: activeProfile?.name ?? "" });
+    };
     if (copies.length === 1) {
       const data = service === "drive"
         ? await driveDownloadBackup(copies[0].fileId)
         : await supabaseDownloadBackup(copies[0].fileName);
-      if (data) await startCloudRestore(data, service);
+      if (data) await startCloudRestore(data, service, switchTo ? { focusProfileId: switchTo.id, onStart: openTarget } : undefined);
     } else {
+      openTarget();
       setCloudBackupChoices({ source: service, copies });
     }
   };
@@ -1960,7 +2005,9 @@ const App = () => {
   // прозореца за съвпадащи профили или за потвърждение. Състоянието (вкл. pendingBackup, който
   // спира auto-sync) се задава чак след успешното четене — при грешка нищо не остава зададено
   // (одит 2026-10, 2А-05, 1А-05). Копието първо минава през общата проверка (2А-06, 3-15).
-  const beginRestore = async (rawData, source) => {
+  // focusProfileId — профилът със „Замести“ по подразбиране (иначе отвореният); onStart — вика се точно
+  // преди да се покаже първият прозорец (там restoreFromCloud отваря профила от въпроса, Р-02)
+  const beginRestore = async (rawData, source, { focusProfileId = activeProfileId, onStart } = {}) => {
     const { data: normalized, remappedIds } = normalizeBackupProfileIds(validateAndMigrateBackup(rawData));
     // Профил, който го има и на устройството, запазва локалното си име и дата на създаване — в
     // прозорците и при запис („Замести“ / „Обедини“); името от копието само се показва (одит 2026-10, 2А-13, 2Б-03)
@@ -1991,6 +2038,7 @@ const App = () => {
       counts[lp.id] = allTxs.filter((t) => t.profileId === lp.id).length;
     });
 
+    onStart?.();
     setRestoreSource(source);
     setNameOnlyMatchIds(remappedIds);
     setRestoreBackupNames(backupNames);
@@ -2003,7 +2051,7 @@ const App = () => {
       // „Замести“ по подразбиране само за отворения профил: копието носи всички профили, но
       // другите в него може да са по-стари от тези на устройството (одит 2026-10, 3-16)
       const initialChoices = {};
-      conflicts.forEach((p) => { initialChoices[p.id] = p.id === activeProfileId ? "backup" : "local"; });
+      conflicts.forEach((p) => { initialChoices[p.id] = p.id === focusProfileId ? "backup" : "local"; });
       setConflictProfiles(conflicts);
       setConflictChoices(initialChoices);
       setShowConflictModal(true);
@@ -2013,11 +2061,12 @@ const App = () => {
   };
 
   // Начало на възстановяване от Google Drive или Облака (след изтегляне на избраното копие)
-  const startCloudRestore = async (rawData, source) => {
+  const startCloudRestore = async (rawData, source, options) => {
     if (restoreBusyRef.current) return; // друго възстановяване още записва (одит 2026-10, 2А-19)
     try {
-      await beginRestore(rawData, source);
+      await beginRestore(rawData, source, options);
     } catch (err) {
+      setRestoreSwitchNote(null);
       alert(err.message);
     }
   };
@@ -2341,7 +2390,21 @@ const App = () => {
     setPendingNewProfiles([]);
     pendingNewProfilesRef.current = [];
     setNameOnlyMatchIds([]);
+    setRestoreSwitchNote(null);
   };
+  const cancelCloudBackupChoices = () => {
+    setCloudBackupChoices(null);
+    setRestoreSwitchNote(null);
+  };
+  // Бележка в прозорците на възстановяването, когато „Възстанови „Лични““ е отворило друг профил (Р-02)
+  const restoreSwitchNoteBox = restoreSwitchNote && (
+    <div className="bg-blue-50 rounded-xl p-4 border border-blue-200">
+      <p className="text-sm text-blue-700 font-medium mb-1">ℹ️ Сменен е отвореният профил</p>
+      <p className="text-sm text-blue-600">
+        Отворен е профил „{restoreSwitchNote.name}“ — възстановяването е за него. Преди това беше отворен „{restoreSwitchNote.prevName}“. Ако откажете, остава отворен „{restoreSwitchNote.name}“; към „{restoreSwitchNote.prevName}“ се връщате от бутона с името на профила горе в „Нова транзакция“.
+      </p>
+    </div>
+  );
   const cancelRestoreConfirm = () => {
     completedRestoreProfilesRef.current = [];
     setShowRestoreConfirm(false);
@@ -2351,6 +2414,7 @@ const App = () => {
     setConflictProfiles([]);
     setConflictChoices({});
     setNameOnlyMatchIds([]);
+    setRestoreSwitchNote(null);
   };
   const cancelConfirmDialog = () => {
     const fn = confirmDialog?.onCancel;
@@ -3245,6 +3309,7 @@ const App = () => {
               <h2 className="text-base font-semibold text-gray-700">Съвпадащи профили</h2>
             </div>
             <div className="px-5 py-4 space-y-4 overflow-y-auto min-h-0">
+              {restoreSwitchNoteBox}
               <p className="text-sm text-gray-600">
                 Следните профили съществуват и в приложението, и в резервното копие. Изберете какво да се направи за всеки:
               </p>
@@ -3325,13 +3390,14 @@ const App = () => {
       )}
 
       {cloudBackupChoices && (
-              <Modal onClose={() => setCloudBackupChoices(null)} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
+              <Modal onClose={cancelCloudBackupChoices} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
                   <div className="px-5 py-4 border-b border-gray-100 shrink-0">
                     <h2 className="text-base font-semibold text-gray-700">
                       Изберете резервно копие
                     </h2>
                   </div>
                   <div className="px-5 pt-5 pb-3 space-y-3 overflow-y-auto min-h-0">
+                    {restoreSwitchNoteBox}
                     <p className="text-sm text-gray-600">
                       {cloudBackupChoices.source === "drive" ? "В Google Drive" : "В облака"} има {cloudBackupChoices.copies.length} резервни копия за профил „{activeProfile?.name}“ (по едно на ден). Изберете от коя дата да се възстанови.
                       {cloudBackupChoices.source === "supabase" && " Ако сте на ново устройство или профилът е създаден наново, вашето копие обикновено е „от друго устройство или по-стар профил“."}
@@ -3346,6 +3412,7 @@ const App = () => {
                             ? await driveDownloadBackup(copy.fileId)
                             : await supabaseDownloadBackup(copy.fileName);
                           if (data) await startCloudRestore(data, source);
+                          else setRestoreSwitchNote(null);
                         }}
                         className="w-full text-left bg-white rounded-xl p-3 border border-gray-200 hover:border-blue-300 hover:bg-blue-50 transition"
                       >
@@ -3368,7 +3435,7 @@ const App = () => {
                   </div>
                   <div className="px-5 pb-5 pt-2 shrink-0">
                     <button
-                      onClick={() => setCloudBackupChoices(null)}
+                      onClick={cancelCloudBackupChoices}
                       className="w-full px-4 py-2 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
                     >
                       Откажи
@@ -3385,6 +3452,7 @@ const App = () => {
                     </h2>
                   </div>
                   <div className="px-5 pt-5 pb-3 space-y-3 overflow-y-auto min-h-0">
+                    {restoreSwitchNoteBox}
                     {/* Копие само на един профил, свалено при грешка в базата (одит 2026-10, 7-02) */}
                     {pendingBackup.onlyProfile && (
                       <div className="bg-blue-50 rounded-xl p-4 border border-blue-200">
@@ -3530,7 +3598,7 @@ const App = () => {
                   const { onConfirm: fn, restoreFrom } = confirmDialog;
                   setConfirmDialog(null);
                   fn?.();
-                  if (restoreFrom) restoreFromCloud(restoreFrom);
+                  if (restoreFrom) restoreFromCloud(restoreFrom.service, restoreFrom.profile);
                 }}
                 className={`w-full px-4 py-2.5 rounded-xl text-sm font-medium text-white transition ${confirmDialog.tone === "danger" ? "bg-red-500 hover:bg-red-600" : "bg-blue-500 hover:bg-blue-600"}`}
               >
