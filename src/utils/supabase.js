@@ -13,12 +13,12 @@ const isHttpUrl = (value) => {
 
 // Настройките за връзка (`.env`) са налични и валидни. Без тях `createClient` хвърля още при зареждането
 // и цялото приложение остава на бял екран, въпреки че записването на транзакциите няма нищо общо с облака
-// (одит 2026-10, 7-11). Тогава Облакът и Google Drive (и двата минават през Supabase) не са включени.
+// (одит 2026-10, 7-11). Тогава Облакът (минава през Supabase) не е включен.
 export const cloudConfigured =
   typeof SUPABASE_URL === "string" && isHttpUrl(SUPABASE_URL) &&
   typeof SUPABASE_ANON_KEY === "string" && SUPABASE_ANON_KEY.trim() !== "";
 
-const NOT_CONFIGURED_MESSAGE = "Облакът и Google Drive не са включени в тази версия на приложението.";
+const NOT_CONFIGURED_MESSAGE = "Облакът не е включен в тази версия на приложението.";
 
 // „Празна връзка“: приложението тръгва, а всяко облачно действие връща грешка вместо да хвърля при зареждане.
 // Без сесия и без качени копия — като при потребител, който не е свързан.
@@ -30,7 +30,6 @@ const createUnavailableClient = () => {
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
       getSession: async () => ({ data: { session: null }, error: null }),
       getUser: rejects,
-      signInWithOAuth: rejects,
       signInWithPassword: rejects,
       signUp: rejects,
       signOut: async () => ({ error: null }),

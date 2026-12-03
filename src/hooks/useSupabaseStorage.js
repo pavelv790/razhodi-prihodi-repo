@@ -10,12 +10,11 @@ import {
   signOutFromSupabase,
   getCurrentSession,
   resetPassword,
+  takeCloudLinkError,
 } from "../utils/supabaseAuth";
 import { supabase } from "../utils/supabase";
-import { takeCloudLinkError } from "../utils/googleDrive";
-import { isGoogleSession } from "../utils/authSession";
+import { clearLegacyDriveKeys, isGoogleSession } from "../utils/legacyGoogle";
 import { getLocalDateKey } from "../utils/formatters";
-import { isExpectedServiceSwitch, markExpectedServiceSwitch } from "../utils/crossServiceSwitch";
 
 const STORAGE_KEY = "supabase_storage_settings";
 
@@ -66,17 +65,24 @@ export function useSupabaseStorage() {
     }
   };
 
-  // Проверява дали потребителят е вписан (Supabase сесията вече я управлява useGoogleDrive)
+  // Проверява дали потребителят е вписан в Облака
   useEffect(() => {
+    // Остатъци от премахнатия Google Drive (2026-12-03): записите му се чистят, а сесия от вход през
+    // Google — изход само от това устройство, без съобщение (виж utils/legacyGoogle.js)
+    clearLegacyDriveKeys();
+
     // Развален или изтекъл линк за смяна на парола връща с `error=…` в адреса — auth-js нищо не
-    // съобщава (3-14б). Грешка на Google вход взима useGoogleDrive (виж takeCloudLinkError).
+    // съобщава (3-14б)
     const linkError = takeCloudLinkError();
     if (linkError) showMessage(linkError);
 
     const check = async () => {
       try {
         const session = await getCurrentSession();
-        if (session?.user && !isGoogleSession(session)) {
+        if (isGoogleSession(session)) {
+          selfDisconnectUntilRef.current = Date.now() + 5000;
+          await signOutFromSupabase(); // без връзка хвърля — опитва се пак при следващото отваряне
+        } else if (session?.user) {
           setConnectedBoth(true);
         }
       } catch (err) {
@@ -88,15 +94,14 @@ export function useSupabaseStorage() {
     let subscription;
     try {
       const { data } = supabase.auth.onAuthStateChange((event, session) => {
-        // Сесия от вход през Google (Drive), не през имейл/парола (Облак) — не я броим като
-        // връзка с Облака, дори да е валидна. Разпознава се по начина на вход, не по
-        // provider_token: той изчезва при опресняване на сесията (одит 2026-10, 3-02).
+        // Сесия от вход през Google (останала от премахнатия Drive) не е вход в Облака, дори да е
+        // валидна — изходът от нея го прави check() по-горе
         const isConnected = !!session?.user && !isGoogleSession(session);
         if (!isConnected) {
           const wasConnected = connectedRef.current;
           setConnectedBoth(false);
           const isSelfDisconnect = Date.now() < selfDisconnectUntilRef.current;
-          if (wasConnected && !isSelfDisconnect && !isExpectedServiceSwitch()) {
+          if (wasConnected && !isSelfDisconnect) {
             showMessage("🔌 Връзката с Облака беше прекъсната. Свържете се отново, ако желаете.");
           }
         } else {
@@ -227,7 +232,6 @@ export function useSupabaseStorage() {
 
   const disconnectSupabase = async () => {
     selfDisconnectUntilRef.current = Date.now() + 5000;
-    markExpectedServiceSwitch();
     try {
       await signOutFromSupabase();
     } catch (err) {

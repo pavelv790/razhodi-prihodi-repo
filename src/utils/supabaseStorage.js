@@ -21,7 +21,7 @@ async function getCurrentUser() {
   return user;
 }
 
-// Изгражда името на файла по същия модел като Google Drive
+// Изгражда името на файла в Облака
 function transliterate(str) {
   const map = {
     'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z',

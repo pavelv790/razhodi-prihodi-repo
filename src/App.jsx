@@ -33,12 +33,10 @@ import RestoreLossModal from "./components/RestoreLossModal";
 import Modal from "./components/Modal";
 import { hasOpenModal } from "./utils/modalStack";
 import { diffTransactions, diffRecords, diffCategories, diffBudgets, diffCurrency, hasRestoreLoss } from "./utils/restoreDiff";
-import { useGoogleDrive } from "./hooks/useGoogleDrive";
 import { useSupabaseStorage } from "./hooks/useSupabaseStorage";
 import { cloudConfigured } from "./utils/supabase";
 import CloudNotConfiguredNotice from "./components/CloudNotConfiguredNotice";
 import { openDB, onDBWriteError, runTx, reportDBError, deleteProfileData } from "./utils/db";
-import { markExpectedServiceSwitch } from "./utils/crossServiceSwitch";
 import { requestPersistentStorage, getStorageUsage, formatBytes, STORAGE_WARN_RATIO } from "./utils/storageInfo";
 import { registerSW } from "virtual:pwa-register";
 import { getTodayString, parseDate } from "./utils/formatters";
@@ -253,11 +251,11 @@ const App = () => {
   const [confirmDialog, setConfirmDialog] = useState(null);
   // Модален прозорец, който напомня, че свързването само по себе си не включва
   // автоматично качване (по подразбиране е изключено) — за да не се пропусне.
-  const [autoUploadNotice, setAutoUploadNotice] = useState(null); // 'drive' | 'supabase' | null
+  const [autoUploadNotice, setAutoUploadNotice] = useState(null); // 'supabase' | null
   const [showRestoreDone, setShowRestoreDone] = useState(false);
   const [restoreDoneType, setRestoreDoneType] = useState([]);
   // Откъде е текущото възстановяване — за заглавието на прозореца в края (одит 2026-10, 2А-18)
-  const [restoreSource, setRestoreSource] = useState("file"); // 'file' | 'drive' | 'supabase'
+  const [restoreSource, setRestoreSource] = useState("file"); // 'file' | 'supabase'
   // Възстановяването спря поради грешка: { done: [{ name, choice }], partial: име | null } (одит 2026-10, 2А-01)
   const [restoreError, setRestoreError] = useState(null);
   // Възстановяването записва в момента: екранът е блокиран, чакащите повтарящи се изчакват (одит 2026-10, 2Б-01)
@@ -279,32 +277,12 @@ const App = () => {
   const [pendingRemainingProfiles, setPendingRemainingProfiles] = useState([]);
   const [nameOnlyMatchIds, setNameOnlyMatchIds] = useState([]);
   const [restoreBackupNames, setRestoreBackupNames] = useState({}); // id → името в копието, когато е различно от локалното
-  const [showCrossServiceWarning, setShowCrossServiceWarning] = useState(null); // 'toDrive' | 'toSupabase' | null
   const [backupReminderInterval, setBackupReminderInterval] = useState(
     () => localStorage.getItem("backup_reminder_interval") ?? "weekly"
   );
   const [lastLocalBackupDate, setLastLocalBackupDate] = useState(
     () => localStorage.getItem("last_local_backup_date") ?? null
   );
-  const {
-    connected: driveConnected,
-    needsReconnect: driveNeedsReconnect,
-    hasToken: driveHasToken,
-    promptReconnect: drivePromptReconnect,
-    autoSync: driveAutoSync,
-    uploadLoading: driveUploadLoading,
-    downloadLoading: driveDownloadLoading,
-    message: driveMessage,
-    setMessage: driveSetMessage,
-    connect: driveConnect,
-    disconnect: driveDisconnect,
-    toggleAutoSync: driveToggleAutoSync,
-    uploadBackup: driveUploadBackup,
-    listBackups: driveListBackups,
-    downloadBackup: driveDownloadBackup,
-    shouldRunDaily: driveShouldRunDaily,
-    markDailyDone: driveMarkDailyDone,
-  } = useGoogleDrive();
   const {
     connected: supabaseConnected,
     autoSync: supabaseAutoSync,
@@ -388,13 +366,13 @@ const App = () => {
   const [monthlyCheckToast, setMonthlyCheckToast] = useState("");
   // Отворен е блокиращ прозорец (без чакащите и напомнянето за копие): чакащите изчакват затварянето му,
   // напомнянето за копие — също. Автоматичните прозорци за състояние (autoUploadNotice, съобщенията
-  // на Drive/Облака) са над всички с z-index и не се броят (одит 2026-10, 6-09)
+  // на Облака) са над всички с z-index и не се броят (одит 2026-10, 6-09)
   const otherModalOpen = !!(
     showRecurringModal || showMonthlyChecks || showConflictModal || showRestoreConfirm || showRestoreDuplicates ||
     showAddNewProfilesConfirm || restoreInProgress || restoreLossReport || cloudBackupChoices || showDeleteAll ||
     confirmDialog || showProfileModal || showBudget || showCategoryManager || showImportExport ||
     showCharts || showMonthlyStats || showUserGuide || showMergeModal || showCopyModal ||
-    showRestoreDone || restoreError || showCrossServiceWarning || monthlyPrompt
+    showRestoreDone || restoreError || monthlyPrompt
   );
   // Напомнянето за копие се вижда само когато няма друг отворен прозорец; иначе остава „на опашка“ и
   // излиза след затварянето му, а датата на последното напомняне се записва чак при показването
@@ -474,34 +452,35 @@ const App = () => {
     const timer = setTimeout(() => setMonthlyCheckToast(""), 6000);
     return () => clearTimeout(timer);
   }, [monthlyCheckToast]);
-  const driveSnapshotRef = useRef(null);
   const supabaseSnapshotRef = useRef(null);
+  // Структурите „по услуга“ (ключ — услугата) са от времето, когато освен Облака имаше и Google Drive
+  // (премахнат 2026-12-03). Остават с един ключ, за да не се пипа проверената логика на качването (Р-02, Р-03).
   // Пауза на авто-качването след „Не качвай“ в пазача за рязък спад (до следващо отваряне)
-  const autoUploadPausedRef = useRef({ drive: false, supabase: false });
+  const autoUploadPausedRef = useRef({ supabase: false });
   // Възстановяването течеше при предишното изпълнение на ефекта за авто-качване — промените от него
   // не се качват сами, а след прозореца „…е завършено“ се пита (одит 2026-10, 2А-09)
-  const autoUploadRestoringRef = useRef({ drive: false, supabase: false });
+  const autoUploadRestoringRef = useRef({ supabase: false });
   // Услугите с „При всяка промяна“, за които да се пита след прозореца „…е завършено“, или null
   const restoreUploadAskRef = useRef(null);
   // Профилите с некачени промени отпреди възстановяването, по услуга — влизат в този въпрос (3-08б)
-  const restoreUnsyncedRef = useRef({ drive: [], supabase: [] });
+  const restoreUnsyncedRef = useRef({ supabase: [] });
   // Въпросът „Да кача ли възстановените данни?“ още чака отговор: авто-качването към услугата не
   // качва, а белезите остават в localStorage до отговора — затворено приложение не ги губи (Р-03)
-  const restoreAskPendingRef = useRef({ drive: false, supabase: false });
+  const restoreAskPendingRef = useRef({ supabase: false });
   // Профилите, чиито данни възстановяването е сменило („Замести“, „Обедини“, нови) — и те влизат в
   // този въпрос, иначе файлът на неактивен възстановен профил в облака остава стар (3-08в)
   const restoreChangedRef = useRef([]);
   // „Не качвай“ след възстановяване: авто-качването към услугата спира до следващо отваряне
   // или успешно ръчно качване (2А-09)
-  const autoUploadStoppedRef = useRef({ drive: false, supabase: false });
+  const autoUploadStoppedRef = useRef({ supabase: false });
   // „Възстанови“ на въпроса при първо качване (existingCopyDialog): услугата, чийто въпрос се
   // смята за отговорен, когато възстановяването от нея завърши (Р-02)
   const existingCopyRestoreRef = useRef(null);
   // Качванията към една услуга вървят едно след друго, за да не завърши по-старо копие след
-  // по-новото и да не се създадат две папки в Drive при първо качване (одит 2026-10, 3-07)
-  const uploadQueueRef = useRef({ drive: Promise.resolve(), supabase: Promise.resolve() });
-  // Пореден номер на последното поискано качване към услугата (виж uploadToDrive)
-  const uploadSeqRef = useRef({ drive: 0, supabase: 0 });
+  // по-новото (одит 2026-10, 3-07)
+  const uploadQueueRef = useRef({ supabase: Promise.resolve() });
+  // Пореден номер на последното поискано качване към услугата (виж uploadToSupabase)
+  const uploadSeqRef = useRef({ supabase: 0 });
   // Копие от buildBackupData → кога е започнало четенето му (виж clearUnsynced)
   const backupReadAtRef = useRef(new WeakMap());
   const confirmDialogRef = useRef(null);
@@ -526,7 +505,6 @@ const App = () => {
     [filteredTransactions, getSummary]
   );
   useEffect(() => {
-    driveSnapshotRef.current = null;
     supabaseSnapshotRef.current = null;
   }, [activeProfileId]);
   const lastFilterLoadedForRef = useRef(null);
@@ -677,8 +655,8 @@ const App = () => {
 
   // Пазач при рязък спад: броят транзакции по профил при последното успешно качване се пази
   // отделно за всяка услуга. Спад до 0 или с над 50% (при поне 10 преди) → въпрос преди качване.
-  const UPLOAD_COUNTS_KEYS = { drive: "drive_last_upload_counts", supabase: "supabase_last_upload_counts" };
-  const UPLOAD_SERVICE_LABELS = { drive: "Google Drive", supabase: "Облака" };
+  const UPLOAD_COUNTS_KEYS = { supabase: "supabase_last_upload_counts" };
+  const UPLOAD_SERVICE_LABELS = { supabase: "Облака" };
 
   const countTransactionsByProfile = (backup) => {
     const counts = {};
@@ -722,7 +700,7 @@ const App = () => {
   // След „Изтрий всички данни“ профилът се отбелязва за всяка услуга с броя транзакции преди
   // изтриването. Докато профилът има по-малко транзакции от тогава, качването (авто и ръчно)
   // пита — независимо от пазача. Белезите на услугата се махат след успешно качване в нея.
-  const DELETED_ALL_KEYS = { drive: "drive_deleted_all_profiles", supabase: "supabase_deleted_all_profiles" };
+  const DELETED_ALL_KEYS = { supabase: "supabase_deleted_all_profiles" };
 
   const markDeletedAll = (profileId, count) => {
     if (!profileId || !count) return;
@@ -799,8 +777,8 @@ const App = () => {
   // Първо качване от това устройство: няма дата на последно качване, няма брой транзакции от
   // пазача и не е отговорено „Възстанови“ на въпроса за съществуващо копие. Тогава преди
   // качването се проверява дали в облака вече има копие на профила (напр. от старо устройство).
-  const LAST_UPLOAD_DATE_KEYS = { drive: "last_drive_upload_date", supabase: "last_supabase_upload_date" };
-  const EXISTING_COPY_ANSWERED_KEYS = { drive: "drive_existing_copy_answered", supabase: "supabase_existing_copy_answered" };
+  const LAST_UPLOAD_DATE_KEYS = { supabase: "last_supabase_upload_date" };
+  const EXISTING_COPY_ANSWERED_KEYS = { supabase: "supabase_existing_copy_answered" };
 
   const isFirstUploadFromDevice = (service) => {
     try {
@@ -817,7 +795,7 @@ const App = () => {
   // иначе промяна без връзка (или с провалено/пропуснато качване) не се качва до следващата (одит 2026-10, 3-08).
   // Всеки профил има свой файл в облака: промени в един профил, а после смяна на друг, качват копието
   // и във файла на първия, не само на отворения (3-08б)
-  const UNSYNCED_KEYS = { drive: "drive_unsynced_change_at", supabase: "supabase_unsynced_change_at" };
+  const UNSYNCED_KEYS = { supabase: "supabase_unsynced_change_at" };
 
   const readUnsynced = (service) => {
     try {
@@ -883,12 +861,9 @@ const App = () => {
   };
 
   // Копията на профила в облака ([] ако няма) или null при грешка (съобщението вече е показано).
-  // В опашката на качванията: в Drive търсенето създава папката, ако я няма.
-  // auto — при авто-качване липсата на мрежа не се показва (3-10).
+  // В опашката на качванията. auto — при авто-качване липсата на мрежа не се показва (3-10).
   const listCopiesBeforeUpload = (service, profileName, profileId, { auto = false } = {}) =>
-    runInUploadQueue(service, () => service === "drive"
-      ? driveListBackups(profileName, { beforeUpload: true, auto })
-      : supabaseListBackups(profileName, profileId, { beforeUpload: true, auto }));
+    runInUploadQueue(service, () => supabaseListBackups(profileName, profileId, { beforeUpload: true, auto }));
 
   // step — „1 от 2“, когато авто-качването пита за няколко профила един след друг; isLast — „Качи все
   // пак“ качва (иначе показва въпроса за следващия профил). „Възстанови“ възстановява профила, за който
@@ -898,9 +873,9 @@ const App = () => {
     const latest = copies[0]?.updatedAt
       ? new Date(copies[0].updatedAt).toLocaleDateString("bg-BG", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
       : null;
-    // Днешното копие се презаписва (Облак — само ако е от същия профил, т.е. същия id)
-    const replacesToday = copies.some((c) => isToday(c.updatedAt) && (service === "drive" || c.isSameProfile));
-    const where = service === "drive" ? "В Google Drive" : "В Облака";
+    // Днешното копие се презаписва само ако е от същия профил (същия id)
+    const replacesToday = copies.some((c) => isToday(c.updatedAt) && c.isSameProfile);
+    const where = "В Облака";
     const count = countTransactionsByProfile(backup)[profileId] ?? 0;
     return {
       title: auto ? `Автоматичното качване чака${step ? ` (${step})` : ""}` : `${where} вече има копие`,
@@ -930,22 +905,6 @@ const App = () => {
   // Качването чака предишното към същата услуга. batchSeq — авто-качване „При всяка промяна“ (виж
   // uploadEachProfile): ако докато чака, е поискано друго качване (с по-нови данни), това се пропуска
   // и връща null. auto — авто-качване: без мрежа без съобщение, белегът за некачени промени остава (3-10).
-  const uploadToDrive = (backup, profileName, profileId, { batchSeq = null, auto = false } = {}) => {
-    const seq = batchSeq ?? ++uploadSeqRef.current.drive;
-    return runInUploadQueue("drive", async () => {
-      if (batchSeq !== null && seq !== uploadSeqRef.current.drive) return null;
-      const success = await driveUploadBackup(backup, profileName, { auto });
-      if (success) {
-        saveUploadCounts("drive", backup);
-        clearDeletedAll("drive");
-        clearUnsynced("drive", backup, profileId);
-        autoUploadPausedRef.current.drive = false;
-        autoUploadStoppedRef.current.drive = false;
-      }
-      return success;
-    });
-  };
-
   const uploadToSupabase = (backup, profileName, profileId, { batchSeq = null, auto = false } = {}) => {
     const seq = batchSeq ?? ++uploadSeqRef.current.supabase;
     return runInUploadQueue("supabase", async () => {
@@ -968,9 +927,8 @@ const App = () => {
   // са и в неговия списък, защото белезите им стоят). null — пропуснато, false — спира при първия провал.
   const uploadEachProfile = async (service, backup, targets, { auto = false } = {}) => {
     const batchSeq = ++uploadSeqRef.current[service];
-    const upload = service === "drive" ? uploadToDrive : uploadToSupabase;
     for (const p of targets) {
-      const ok = await upload(backup, p.name, p.id, { batchSeq, auto });
+      const ok = await uploadToSupabase(backup, p.name, p.id, { batchSeq, auto });
       if (!ok) return ok;
     }
     return true;
@@ -1039,76 +997,15 @@ const App = () => {
     // всичко, което влиза в копието — и повтарящите се, бюджетите и валутата (одит 2026-10, 3-09),
     // и правилата на „Месечна проверка“
     const snap = [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks];
-    const prev = driveSnapshotRef.current;
-    const dataChanged = prev !== null && snap.some((v, i) => v !== prev[i]);
-    driveSnapshotRef.current = snap;
-    const restoreEnded = autoUploadRestoringRef.current.drive && !pendingBackup;
-    autoUploadRestoringRef.current.drive = !!pendingBackup;
-    if (pendingBackup) return;
-    // Промяната се помни преди проверките за връзка — качва се, когато стане възможно (3-08).
-    // След възстановяване, за което се пита „Да кача ли…“, некачените промени отпреди него влизат
-    // в този въпрос и не се качват сами, докато той чака; белезите им остават до отговора (Р-03).
-    if (restoreEnded) {
-      if (restoreUploadAskRef.current?.includes("drive")) {
-        restoreUnsyncedRef.current.drive = unsyncedProfiles("drive").map((p) => p.id);
-        restoreAskPendingRef.current.drive = true;
-      }
-    } else if (driveAutoSync === "onChange" && dataChanged) markUnsynced("drive", activeProfileId);
-    if (restoreAskPendingRef.current.drive) return;
-    if (!driveConnected) return;
-    if (transactions.length === 0 && profiles.length <= 1) return;
-    if (!activeProfile?.name) return;
-    // Без интернет — без опит и без прозорец за грешка; качва се при връщане на интернета
-    // (onlineCount), промяната вече е запомнена (одит 2026-10, 3-10)
-    if (!navigator.onLine) return;
-
-    // При провал hook-ът показва истинската причина (401 → „Свържи отново“, мрежа — тихо, 3-10)
-    // Във файла на всеки профил с некачени промени, не само на отворения (3-08б)
-    const driveTargets = driveAutoSync === "onChange" && !restoreEnded ? unsyncedProfiles("drive", dataChanged ? activeProfileId : null) : [];
-    if (driveTargets.length > 0) {
-      const timer = setTimeout(async () => {
-        // ключът за Drive е изтекъл (3-02): „Свържи отново“ веднъж на отваряне, без опит за качване
-        if (!driveHasToken()) { drivePromptReconnect(true); return; }
-        let backup;
-        try { backup = await buildBackupData(); } catch { driveSetMessage(autoUploadReadError("Google Drive")); return; }
-        await autoUploadWithGuard("drive", backup, ({ auto = false } = {}) => uploadEachProfile("drive", backup, driveTargets, { auto }), driveTargets);
-      }, 1500);
-      return () => clearTimeout(timer);
-    }
-
-    if (driveAutoSync === "daily" && driveShouldRunDaily()) {
-      const profileNameAtTrigger = activeProfile?.name;
-      const profileIdAtTrigger = activeProfileId;
-      const timer = setTimeout(async () => {
-        if (!profileNameAtTrigger) return;
-        // ключът за Drive е изтекъл (3-02): „Свържи отново“ веднъж на отваряне, без опит за качване
-        if (!driveHasToken()) { drivePromptReconnect(true); return; }
-        let backup;
-        try { backup = await buildBackupData(); } catch { driveSetMessage(autoUploadReadError("Google Drive")); return; }
-        await autoUploadWithGuard("drive", backup, async ({ auto = false } = {}) => {
-          const ok = await uploadToDrive(backup, profileNameAtTrigger, profileIdAtTrigger, { auto });
-          if (ok) driveMarkDailyDone();
-          return ok;
-        }, [{ id: profileIdAtTrigger, name: profileNameAtTrigger }]);
-      }, 1500);
-      return () => clearTimeout(timer);
-    }
-    // pendingCheckDay: при връщане към отворено приложение в нов ден „Веднъж дневно“ се проверява
-    // наново, без да чака промяна в данните (одит 2026-10, 3-13); onlineCount — некачените промени (3-08)
-  }, [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks, driveAutoSync, driveConnected, pendingBackup, pendingCheckDay, onlineCount]);
-  
-  useEffect(() => {
-    if (!profilesLoaded || !transactionsLoaded || !categoriesLoaded || !filtersLoaded || !currencyLoaded || !budgetsLoaded || !recurringLoaded || !monthlyChecksLoaded) return;
-    // всичко, което влиза в копието — и повтарящите се, бюджетите и валутата (одит 2026-10, 3-09),
-    // и правилата на „Месечна проверка“
-    const snap = [transactions, expenseCategories, incomeCategories, savedFilters, profiles, recurringItems, budgets, currency, rate, monthlyChecks];
     const prev = supabaseSnapshotRef.current;
     const dataChanged = prev !== null && snap.some((v, i) => v !== prev[i]);
     supabaseSnapshotRef.current = snap;
     const restoreEnded = autoUploadRestoringRef.current.supabase && !pendingBackup;
     autoUploadRestoringRef.current.supabase = !!pendingBackup;
     if (pendingBackup) return;
-    // некачените промени — както при Drive (3-08, Р-03)
+    // Промяната се помни преди проверките за връзка — качва се, когато стане възможно (3-08).
+    // След възстановяване, за което се пита „Да кача ли…“, некачените промени отпреди него влизат
+    // в този въпрос и не се качват сами, докато той чака; белезите им остават до отговора (Р-03).
     if (restoreEnded) {
       if (restoreUploadAskRef.current?.includes("supabase")) {
         restoreUnsyncedRef.current.supabase = unsyncedProfiles("supabase").map((p) => p.id);
@@ -1119,7 +1016,12 @@ const App = () => {
     if (!supabaseConnected || !supabaseEnabled) return;
     if (transactions.length === 0 && profiles.length <= 1) return;
     if (!activeProfile?.name) return;
-    if (!navigator.onLine) return; // без интернет — както при Drive (3-10)
+    // Без интернет — без опит и без прозорец за грешка; качва се при връщане на интернета
+    // (onlineCount), промяната вече е запомнена (одит 2026-10, 3-10)
+    if (!navigator.onLine) return;
+
+    // При провал hook-ът показва причината (мрежа при авто-качване — тихо, 3-10).
+    // Във файла на всеки профил с некачени промени, не само на отворения (3-08б)
 
     const supabaseTargets = supabaseAutoSync === "onChange" && !restoreEnded ? unsyncedProfiles("supabase", dataChanged ? activeProfileId : null) : [];
     if (supabaseTargets.length > 0) {
@@ -1154,15 +1056,6 @@ const App = () => {
   useEffect(() => {
     confirmDialogRef.current = confirmDialog;
   }, [confirmDialog]);
-
-  // Показва модал-напомняне след РЕАЛНО свързване с Google Drive (не при обикновено
-  // презареждане на вече свързана сесия) — ако автоматичното качване все още е изключено.
-  useEffect(() => {
-    if (driveConnected && sessionStorage.getItem("pending_auto_upload_notice_drive") === "1") {
-      sessionStorage.removeItem("pending_auto_upload_notice_drive");
-      if (driveAutoSync === "off") setAutoUploadNotice("drive");
-    }
-  }, [driveConnected, driveAutoSync]);
 
   // Показва модал-напомняне след РЕАЛНО активиране на Облака (вход/регистрация или
   // натискане на "Активирай"), а не при обикновено презареждане на вече активна сесия.
@@ -1538,7 +1431,6 @@ const App = () => {
     // ако нещо е записано (одит 2026-10, 2А-09)
     const changed = summary.length === 0 || summary.some((r) => r.choice !== "local" && r.choice !== "skipped");
     const askServices = [
-      driveConnected && driveAutoSync === "onChange" && "drive",
       supabaseConnected && supabaseEnabled && supabaseAutoSync === "onChange" && "supabase",
     ].filter(Boolean);
     restoreUploadAskRef.current = changed && askServices.length > 0 ? askServices : null;
@@ -1876,13 +1768,12 @@ const App = () => {
     try {
       return await buildBackupData();
     } catch (err) {
-      const setMessage = service === "drive" ? driveSetMessage : supabaseSetMessage;
-      setMessage(`❌ ${err.message} Нищо не е качено в ${UPLOAD_SERVICE_LABELS[service]}.`);
+      supabaseSetMessage(`❌ ${err.message} Нищо не е качено в ${UPLOAD_SERVICE_LABELS[service]}.`);
       return null;
     }
   };
 
-  // Ръчно „Запази в Google Drive / облака“: при първо качване от устройството и съществуващо
+  // Ръчно „Запази в облака“: при първо качване от устройството и съществуващо
   // копие в облака — въпрос „Възстанови / Качи все пак“; при рязък спад — потвърждение.
   const manualUploadWithGuard = async (service, backup, doUpload, profileName, profileId) => {
     if (isFirstUploadFromDevice(service)) {
@@ -1909,12 +1800,6 @@ const App = () => {
     }
     await doUpload();
   };
-  const handleDriveUpload = async () => {
-    const backup = await backupForManualUpload("drive");
-    if (!backup) return;
-    const profileName = activeProfile?.name;
-    await manualUploadWithGuard("drive", backup, () => uploadToDrive(backup, profileName, activeProfileId), profileName, activeProfileId);
-  };
   const handleSupabaseUpload = async () => {
     const backup = await backupForManualUpload("supabase");
     if (!backup) return;
@@ -1931,7 +1816,7 @@ const App = () => {
     const services = restoreUploadAskRef.current;
     restoreUploadAskRef.current = null;
     const unsyncedBefore = restoreUnsyncedRef.current;
-    restoreUnsyncedRef.current = { drive: [], supabase: [] };
+    restoreUnsyncedRef.current = { supabase: [] };
     const restoredIds = restoreChangedRef.current;
     restoreChangedRef.current = [];
     if (!services) return;
@@ -1970,10 +1855,8 @@ const App = () => {
       onConfirm: async () => {
         for (const s of services) {
           for (const p of targets[s]) {
-            const ok = s === "drive"
-              ? await uploadToDrive(backup, p.name, p.id)
-              : await uploadToSupabase(backup, p.name, p.id);
-            // Успешното качване маха белега на профила; при провал (без интернет, изтекла връзка)
+            const ok = await uploadToSupabase(backup, p.name, p.id);
+            // Успешното качване маха белега на профила; при провал (без интернет, изтекла сесия)
             // профилът се отбелязва (и възстановеният, който белег няма) и се качва сам, когато стане
             // възможно (3-08в)
             if (!ok) markUnsynced(s, p.id);
@@ -1992,7 +1875,7 @@ const App = () => {
     });
   };
 
-  // „Възстанови от Google Drive / облака“: 1 копие — направо, повече — избор на дата.
+  // „Възстанови от облака“: 1 копие — направо, повече — избор на дата.
   // target ({ id, name }) — профилът от въпроса при първо качване (Р-02): ако не е отвореният, копието
   // се търси за него и той се отваря чак когато копието е намерено (при грешка профилът не се сменя),
   // заедно с първия прозорец на възстановяването, в който има бележка за смяната.
@@ -2000,17 +1883,13 @@ const App = () => {
     setRestoreSwitchNote(null);
     const profile = target ?? activeProfile;
     const switchTo = profile && profile.id !== activeProfileId ? profile : null;
-    const copies = service === "drive"
-      ? await driveListBackups(profile?.name)
-      : await supabaseListBackups(profile?.name, profile?.id);
+    const copies = await supabaseListBackups(profile?.name, profile?.id);
     if (!copies) return;
     const openTarget = () => {
       if (switchTo && switchProfile(switchTo.id)) setRestoreSwitchNote({ name: switchTo.name, prevName: activeProfile?.name ?? "" });
     };
     if (copies.length === 1) {
-      const data = service === "drive"
-        ? await driveDownloadBackup(copies[0].fileId)
-        : await supabaseDownloadBackup(copies[0].fileName);
+      const data = await supabaseDownloadBackup(copies[0].fileName);
       if (data) await startCloudRestore(data, service, switchTo ? { focusProfileId: switchTo.id, onStart: openTarget } : undefined);
     } else {
       openTarget();
@@ -2077,7 +1956,7 @@ const App = () => {
     }
   };
 
-  // Начало на възстановяване от Google Drive или Облака (след изтегляне на избраното копие)
+  // Начало на възстановяване от Облака (след изтегляне на избраното копие)
   const startCloudRestore = async (rawData, source, options) => {
     if (restoreBusyRef.current) return; // друго възстановяване още записва (одит 2026-10, 2А-19)
     try {
@@ -2441,68 +2320,6 @@ const App = () => {
 
   return (
     <div className="min-h-screen bg-transparent">
-      {driveMessage === "blocked" && (
-        <Modal onClose={() => driveSetMessage("")} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
-            <div className="px-5 py-4 border-b border-orange-200">
-              <h2 className="text-base font-semibold text-orange-700">⚠️ Внимание!</h2>
-            </div>
-            <div className="px-5 py-4 space-y-3">
-              <div className="bg-orange-50 rounded-xl p-4 border border-orange-200">
-                <p className="text-sm text-orange-700">Свързването е отменено. Натиснете <strong>'Свържи с Google Drive'</strong> за да опитате отново.</p>
-              </div>
-              <button onClick={() => driveSetMessage("")} className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition">Разбрах</button>
-            </div>
-        </Modal>
-      )}
-      {driveMessage === "reconnect" && (
-        <Modal onClose={() => driveSetMessage("")} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
-            <div className="px-5 py-4 border-b border-orange-200">
-              <h2 className="text-base font-semibold text-orange-700">🔌 Връзката с Google Drive изтече</h2>
-            </div>
-            <div className="px-5 py-4 space-y-3">
-              <div className="bg-orange-50 rounded-xl p-4 border border-orange-200">
-                <p className="text-sm text-orange-700">
-                  Google пази връзката с Drive около 1 час. Докато не се свържете отново, копия в Google Drive не се качват и не могат да се възстановяват. Изборът ви за автоматично качване е запазен.
-                </p>
-              </div>
-              <button
-                onClick={() => { driveSetMessage(""); driveConnect(); }}
-                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition"
-              >
-                🔗 Свържи отново
-              </button>
-              <button onClick={() => driveSetMessage("")} className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition">Не сега</button>
-            </div>
-        </Modal>
-      )}
-      {driveMessage && driveMessage !== "allow" && driveMessage !== "blocked" && driveMessage !== "reconnect" && (
-        <>
-          {driveMessage.startsWith("✅") ? (
-            <div className="fixed top-[calc(var(--banner-h)+1rem)] left-1/2 -translate-x-1/2 z-[100] rounded-xl shadow-lg px-4 py-3 max-w-sm w-full mx-4 border-2 bg-emerald-50 border-emerald-300">
-              <div className="flex justify-between items-start gap-2">
-                <p className="text-sm font-medium text-emerald-800">{driveMessage}</p>
-                <button onClick={() => driveSetMessage("")} aria-label="Затвори" className="icon-btn pointer-coarse:-my-2 pointer-coarse:-mr-2 text-emerald-400 hover:text-emerald-600 text-lg leading-none flex-shrink-0">×</button>
-              </div>
-            </div>
-          ) : (
-            <Modal onClose={() => driveSetMessage("")} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
-                <div className={`px-5 py-4 border-b ${driveMessage.startsWith("❌") ? "border-red-200" : "border-orange-200"}`}>
-                  <h2 className={`text-base font-semibold ${driveMessage.startsWith("❌") ? "text-red-700" : "text-orange-700"}`}>
-                    {driveMessage.startsWith("❌") ? "❌ Грешка" : "⚠️ Внимание!"}
-                  </h2>
-                </div>
-                <div className="px-5 py-4 space-y-3">
-                  <div className={`rounded-xl p-4 border ${driveMessage.startsWith("❌") ? "bg-red-50 border-red-200" : "bg-orange-50 border-orange-200"}`}>
-                    <p className={`text-sm ${driveMessage.startsWith("❌") ? "text-red-700" : "text-orange-700"}`}>
-                      {driveMessage.replace(/^❌\s*/, "").replace(/^⚠️\s*/, "").replace(/^🔌\s*/, "")}
-                    </p>
-                  </div>
-                  <button onClick={() => driveSetMessage("")} className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition">Разбрах</button>
-                </div>
-            </Modal>
-          )}
-        </>
-      )}
       {supabaseShowNewPassword && (
         <Modal onClose={() => supabaseSetShowNewPassword(false)} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
@@ -2794,114 +2611,8 @@ const App = () => {
                     ))}
                   </div>
                 </div>
-                {/* Без настройки за връзка (.env) Облакът и Drive не са включени — вместо тях е обяснение (одит 2026-10, 7-11) */}
+                {/* Без настройки за връзка (.env) Облакът не е включен — вместо него е обяснение (одит 2026-10, 7-11) */}
                 {!cloudConfigured ? <CloudNotConfiguredNotice /> : (<>
-                <div className="border-t border-gray-200 pt-2 mt-1">
-                  <p className="text-xs font-semibold text-gray-400 mb-2 px-1">Google Drive</p>
-                  {!driveConnected ? (
-                    <>
-                      <div className="text-xs text-orange-500 font-medium px-1 mb-2 bg-orange-50 rounded-lg py-1">
-                        ⚠️ ако браузърът поиска разрешение за cookies - разрешете и натиснете бутона "Свържи с Google Drive" отново
-                      </div>
-                      <button
-                        onClick={() => {
-                          if (supabaseConnected) {
-                            setShowCrossServiceWarning("toDrive");
-                          } else {
-                            setShowDataPanel(true);
-                            sessionStorage.setItem("pending_auto_upload_notice_drive", "1");
-                            driveConnect();
-                          }
-                        }}
-                        disabled={driveUploadLoading || driveDownloadLoading}
-                        className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-blue-50 text-blue-500 hover:bg-blue-100 transition w-full"
-                      >
-                        🔗 Свържи с Google Drive
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      {driveNeedsReconnect && (
-                        <div className="bg-orange-50 border border-orange-200 rounded-xl px-3 py-2 mb-2">
-                          <p className="text-xs text-orange-700 font-semibold mb-0.5">🔌 Връзката с Google Drive изтече</p>
-                          <p className="text-xs text-orange-600 mb-2">
-                            Копия в Google Drive не се качват, докато не се свържете отново. Изборът за автоматично качване е запазен.
-                          </p>
-                          <button
-                            onClick={driveConnect}
-                            className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition w-full"
-                          >
-                            🔗 Свържи отново
-                          </button>
-                        </div>
-                      )}
-                      <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-2">
-                        <p className="text-xs text-amber-700 font-semibold mb-0.5">⏱️ Забележка за връзката с Google</p>
-                        <p className="text-xs text-amber-600">
-                          Google пази връзката с Drive около <strong>1 час</strong>. След това качването (и автоматичното) спира, докато не натиснете „Свържи отново“ — приложението ще ви подкани, а изборът за автоматично качване се запазва. За постоянна връзка без прекъсвания използвайте резервно копие в Облака.
-                        </p>
-                      </div>
-                      <div className="flex flex-col gap-1 px-1 py-1 mb-1">
-                        <p className="text-xs text-gray-500 mb-1">Автоматично качване:</p>
-                        {[
-                          { value: "off", label: "Изключено" },
-                          { value: "onChange", label: "При всяка промяна" },
-                          { value: "daily", label: "Веднъж дневно" },
-                        ].map((opt) => (
-                          <label key={opt.value} className="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-                            <input
-                              type="radio"
-                              name="driveAutoSync"
-                              value={opt.value}
-                              checked={driveAutoSync === opt.value}
-                              onChange={() => setConfirmDialog({
-                                title: "Смяна на автоматичното качване",
-                                message: `Автоматичното качване в Google Drive ще бъде променено на „${opt.label}“.`,
-                                confirmLabel: "Потвърди",
-                                tone: "warning",
-                                onConfirm: () => driveToggleAutoSync(opt.value),
-                              })}
-                              className="accent-blue-500"
-                            />
-                            {opt.label}
-                          </label>
-                        ))}
-                      </div>
-                      <button
-                        onClick={handleDriveUpload}
-                        disabled={driveUploadLoading}
-                        className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-blue-50 text-blue-500 hover:bg-blue-100 transition w-full mb-1"
-                      >
-                        ☁️ {driveUploadLoading ? "Качване..." : "Запази в Google Drive"}
-                      </button>
-                      {localStorage.getItem("last_drive_upload_date") && (
-                        <p className="text-xs text-gray-400 px-1">
-                          последно качване: {new Date(localStorage.getItem("last_drive_upload_date")).toLocaleDateString("bg-BG", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                        </p>
-                      )}
-                      <button
-                        onClick={() => restoreFromCloud("drive")}
-                        disabled={driveDownloadLoading || !!cloudBackupChoices || showConflictModal || showRestoreConfirm || showRestoreDuplicates || showAddNewProfilesConfirm || restoreInProgress}
-                        className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-green-50 text-green-600 hover:bg-green-100 transition w-full mb-1"
-                      >
-                        ⬇️ {driveDownloadLoading ? "Изтегляне..." : "Възстанови от Google Drive"}
-                      </button>
-                      <button
-                        onClick={() => setConfirmDialog({
-                          title: "Изключване на Google Drive",
-                          message: "Синхронизацията с Google Drive на това устройство ще бъде спряна и автоматичното качване ще се изключи (другите ви устройства остават свързани). Файловете в Google Drive остават непокътнати.",
-                          confirmLabel: "Изключи",
-                          tone: "danger",
-                          onConfirm: driveDisconnect,
-                        })}
-                        className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-red-50 text-red-400 hover:bg-red-100 transition w-full"
-                      >
-                        🔌 Изключи Google Drive
-                      </button>
-                    </>
-                  )}
-                  </div>
-
                 <div className="border-t border-gray-200 pt-2 mt-1">
                   <p className="text-xs font-semibold text-gray-400 mb-1 px-1">☁️ Резервно копие в Облака</p>
                   {!supabaseConnected ? (
@@ -2975,13 +2686,7 @@ const App = () => {
                         </p>
                       )}
                       <button
-                        onClick={() => {
-                          if (driveConnected) {
-                            setShowCrossServiceWarning("toSupabase");
-                          } else {
-                            supabaseConnectWithEmail();
-                          }
-                        }}
+                        onClick={supabaseConnectWithEmail}
                         disabled={supabaseAuthLoading}
                         className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-blue-50 text-blue-500 hover:bg-blue-100 transition w-full"
                       >
@@ -3416,18 +3121,15 @@ const App = () => {
                   <div className="px-5 pt-5 pb-3 space-y-3 overflow-y-auto min-h-0">
                     {restoreSwitchNoteBox}
                     <p className="text-sm text-gray-600">
-                      {cloudBackupChoices.source === "drive" ? "В Google Drive" : "В облака"} има {cloudBackupChoices.copies.length} резервни копия за профил „{activeProfile?.name}“ (по едно на ден). Изберете от коя дата да се възстанови.
-                      {cloudBackupChoices.source === "supabase" && " Ако сте на ново устройство или профилът е създаден наново, вашето копие обикновено е „от друго устройство или по-стар профил“."}
+                      В облака има {cloudBackupChoices.copies.length} резервни копия за профил „{activeProfile?.name}“ (по едно на ден). Изберете от коя дата да се възстанови. Ако сте на ново устройство или профилът е създаден наново, вашето копие обикновено е „от друго устройство или по-стар профил“.
                     </p>
                     {cloudBackupChoices.copies.map((copy) => (
                       <button
-                        key={copy.fileId || copy.fileName}
+                        key={copy.fileName}
                         onClick={async () => {
                           const source = cloudBackupChoices.source;
                           setCloudBackupChoices(null);
-                          const data = source === "drive"
-                            ? await driveDownloadBackup(copy.fileId)
-                            : await supabaseDownloadBackup(copy.fileName);
+                          const data = await supabaseDownloadBackup(copy.fileName);
                           if (data) await startCloudRestore(data, source);
                           else setRestoreSwitchNote(null);
                         }}
@@ -3551,52 +3253,6 @@ const App = () => {
         />
       )}
 
-      {showCrossServiceWarning && (
-        <Modal onClose={() => setShowCrossServiceWarning(null)} z="z-[100]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
-            <div className="px-5 py-4 border-b border-orange-200">
-              <h2 className="text-base font-semibold text-orange-700">⚠️ Внимание!</h2>
-            </div>
-            <div className="px-5 py-4 space-y-3">
-              <div className="bg-orange-50 rounded-xl p-4 border border-orange-200">
-                <p className="text-sm text-orange-700">
-                  {showCrossServiceWarning === "toDrive"
-                    ? "Google Drive и Облакът споделят една и съща връзка. Свързването с Google Drive ще изключи текущата връзка с Облака."
-                    : supabaseAuthMode === "register"
-                      // регистрация без сесия (потвърждение по имейл) не пипа Google сесията (3-12)
-                      ? "Google Drive и Облакът споделят една и съща връзка. Ако регистрацията ви впише веднага, връзката с Google Drive ще се изключи. Ако получите имейл за потвърждение, Google Drive остава свързан до първия ви вход в Облака."
-                      : "Google Drive и Облакът споделят една и съща връзка. Влизането в Облака ще изключи текущата връзка с Google Drive."}
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  const action = showCrossServiceWarning;
-                  setShowCrossServiceWarning(null);
-                  markExpectedServiceSwitch();
-                  if (action === "toDrive") {
-                    // Облакът се изключва изрично — иначе остава „активиран“ и при сесия от
-                    // Google може да качва финансови данни в Supabase (одит 2026-10, 3-02)
-                    supabaseDisable();
-                    setShowDataPanel(true);
-                    // както при прекия бутон — след връщането от Google да излезе „Още една стъпка“ (3-14)
-                    sessionStorage.setItem("pending_auto_upload_notice_drive", "1");
-                    driveConnect();
-                  } else {
-                    supabaseConnectWithEmail();
-                  }
-                }}
-                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-500 text-white hover:bg-blue-600 transition"
-              >
-                {showCrossServiceWarning === "toSupabase" && supabaseAuthMode === "register" ? "Продължи с регистрацията" : "Продължи и изключи другата връзка"}
-              </button>
-              <button
-                onClick={() => setShowCrossServiceWarning(null)}
-                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
-              >
-                Откажи
-              </button>
-            </div>
-        </Modal>
-      )}
 
       {confirmDialog && (
         <Modal onClose={cancelConfirmDialog} z="z-[110]" className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
@@ -3643,7 +3299,7 @@ const App = () => {
         <Modal onClose={() => setAutoUploadNotice(null)} z="z-[110]" className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-gray-100">
               <h2 className="text-base font-semibold text-gray-700">
-                {autoUploadNotice === "drive" ? "Свързано с Google Drive" : "Свързано с Облака"}
+                Свързано с Облака
               </h2>
             </div>
             <div className="px-5 py-5 space-y-3">
@@ -3784,7 +3440,7 @@ const App = () => {
         <Modal onClose={closeRestoreDone} className="bg-blue-50 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col">
             <div className="px-5 py-4 border-b border-gray-100 shrink-0">
               <h2 className="text-base font-semibold text-gray-700">
-                Възстановяването {restoreSource === "drive" ? "от Google Drive" : restoreSource === "supabase" ? "от облака" : "от файла"} е завършено
+                Възстановяването {restoreSource === "supabase" ? "от облака" : "от файла"} е завършено
               </h2>
             </div>
             <div className="px-5 py-5 overflow-y-auto min-h-0">
@@ -3916,10 +3572,10 @@ const App = () => {
                   </p>
                 </div>
               )}
-              {(driveConnected || (supabaseConnected && supabaseEnabled)) && (
+              {supabaseConnected && supabaseEnabled && (
                 <div className="bg-orange-50 rounded-xl p-3 border border-orange-200">
                   <p className="text-sm text-orange-700">
-                    ⚠️ Изтриват се само транзакциите на профил „{activeProfile?.name}“ на това устройство. Копията в {[driveConnected && "Google Drive", supabaseConnected && supabaseEnabled && "Облака"].filter(Boolean).join(" и ")} не се трият. Преди да ги замени с по-малко транзакции — автоматично или при „Запази“ — приложението ще ви попита.
+                    ⚠️ Изтриват се само транзакциите на профил „{activeProfile?.name}“ на това устройство. Копията в Облака не се трият. Преди да ги замени с по-малко транзакции — автоматично или при „Запази“ — приложението ще ви попита.
                   </p>
                 </div>
               )}

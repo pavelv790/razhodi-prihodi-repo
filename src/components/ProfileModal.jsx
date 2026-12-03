@@ -117,7 +117,7 @@ const ProfileModal = ({ profiles, activeProfileId, onSwitch, onCreate, onDelete,
                   />
                   {editError && <p className="text-xs text-red-500 break-words">{editError}</p>}
                   <p className="text-xs text-orange-500 bg-orange-50 rounded-lg px-2 py-1.5">
-                    ⚠️ Преименуването няма да засегне съществуващите облачни копия. Старите файлове ще останат в Google Drive / Supabase под предишното име. Препоръчваме: направете ново качване след преименуването, за да се създадат копия с новото име, и изтрийте ръчно старите файлове от Google Drive/Supabase, за да не се трупат ненужни копия.
+                    ⚠️ Преименуването няма да засегне съществуващите облачни копия. Старите файлове ще останат в Облака под предишното име. Препоръчваме: направете ново качване след преименуването, за да се създадат копия с новото име, и изтрийте ръчно старите файлове от Облака (Supabase), за да не се трупат ненужни копия.
                   </p>
                   <div className="flex gap-2">
                     <button onClick={() => handleRename(p.id)} disabled={saving} className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium bg-blue-500 text-white hover:bg-blue-600 transition disabled:opacity-50">

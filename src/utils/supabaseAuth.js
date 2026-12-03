@@ -36,3 +36,32 @@ export async function resetPassword(email) {
   });
   if (error) throw new Error(error.message);
 }
+// Грешка в адреса от линк от имейл на Облака (одит 2026-10, 3-14б): развален, изтекъл или използван линк
+// за смяна на парола (или за потвърждение на регистрация) връща потребителя с
+// `error=access_denied&error_code=otp_expired&…` в адреса (в query или в hash). auth-js не чисти адреса
+// и нищо не съобщава. Връща текста за потребителя или null (няма грешка в адреса); грешката се маха от
+// адреса (другите параметри остават), за да не излиза пак при презареждане.
+const URL_ERROR_PARAMS = ["error", "error_code", "error_description"];
+
+export function takeCloudLinkError() {
+  const url = new URL(window.location.href);
+  const hash = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : "");
+  if (!URL_ERROR_PARAMS.some((k) => url.searchParams.has(k) || hash.has(k))) return null;
+
+  const code = hash.get("error_code") || url.searchParams.get("error_code") || "";
+  URL_ERROR_PARAMS.forEach((k) => {
+    url.searchParams.delete(k);
+    hash.delete(k);
+  });
+  const rest = hash.toString();
+  try {
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + (rest ? `#${rest}` : ""));
+  } catch {
+    // адресът остава — съобщението пак се показва веднъж
+  }
+  // Един и същ адрес идва от линк за смяна на парола и от линк за потвърждение на регистрация —
+  // не може да се различат, затова текстът обяснява и двата случая
+  return code === "otp_expired" || !code
+    ? "❌ Линкът от имейла е изтекъл или вече е използван (всеки линк важи кратко и само веднъж). Ако е бил за смяна на парола — натиснете „Забравена парола?“ и поискайте нов. Ако е бил за потвърждение на регистрация — опитайте да влезете с имейла и паролата си; ако не стане, регистрирайте се отново."
+    : `❌ Линкът от имейла не може да се използва (грешка: ${code}). Ако сте искали да смените паролата — натиснете „Забравена парола?“ и поискайте нов линк.`;
+}
