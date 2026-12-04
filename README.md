@@ -1,16 +1,8 @@
-# React + Vite
+# Разходи-Приходи
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Приложение за лични финанси (React + Vite, работи и като инсталирано приложение на телефона).
+Данните са на устройството (IndexedDB); по желание — резервно копие във файл или в Облака (Supabase).
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- Пълното техническо описание: [`TECHNICAL.md`](TECHNICAL.md)
+- Запуск за разработка: `npm run dev` · тестове: `npm test` · проверка преди комит: `npm run check`
+- Образец за настройките на връзката с Облака: `.env.example` (копирай като `.env`)
