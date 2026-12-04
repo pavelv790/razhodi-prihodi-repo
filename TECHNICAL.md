@@ -1204,7 +1204,8 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   `App.jsx` (напр. кога се пуска автоматичната „Месечна проверка“ и че текущият месец се пропуска; потокът на възстановяване;
   авто-качването), хуковете и IndexedDB (`db.js`), облакът (`supabase*.js`), Excel (`excel.js`), `exportBackup`/`importBackup`
   (ползват `document` и `FileReader`), PWA/Service Worker. Те остават за проверка в браузъра (`ПРОВЕРКА_НА_ТЕЛЕФОН.md`).
-  Тестовете не се пускат автоматично при публикуване — пускай `npm test` преди комит на промяна в `src/utils`.
+  **Допълнение 2026-12-04 (Claude):** добавени са още 5 файла — `formatters.test.js`, `fileName.test.js`, `historyNote.test.js`, `storageInfo.test.js` и `recurring.test.js` (`getPendingDates`/`getCustomDays` от `useRecurring.js`: 31-во число, високосна година, годишно 29.02, седмично, дневно, през N дни, крайна дата, граница 366) — общо **226 теста в 12 файла**, всички минават. Новото е команда `npm run check` (тестове + build; lint не е в нея заради известните проблеми) и локален pre-commit hook, който я пуска при всеки commit (`.git/hooks/pre-commit`, не е във версията).
+  Тестовете не се пускат автоматично при публикуване във Vercel — пускай `npm test` преди комит на промяна в `src/utils` (при commit го прави hook-ът).
   Доказано е, че хващат грешки: във всеки етап функция е била счупена временно (напр. ключът за дубликати без `type`,
   `hasHistoryUntil` с `<=`, `getPreviousMonth` през деня) и съответният тест е падал; счупеното не е комитвано.
 - Зависимости (С-04, С-04б): `glob` 15 е под `workbox-build`, който е писан за `glob` ^11 — build и `sw.js` са проверени
