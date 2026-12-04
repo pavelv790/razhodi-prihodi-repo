@@ -13,7 +13,6 @@ import {
   takeCloudLinkError,
 } from "../utils/supabaseAuth";
 import { supabase } from "../utils/supabase";
-import { clearLegacyDriveKeys, isGoogleSession } from "../utils/legacyGoogle";
 import { getLocalDateKey } from "../utils/formatters";
 
 const STORAGE_KEY = "supabase_storage_settings";
@@ -67,10 +66,6 @@ export function useSupabaseStorage() {
 
   // Проверява дали потребителят е вписан в Облака
   useEffect(() => {
-    // Остатъци от премахнатия Google Drive (2026-12-03): записите му се чистят, а сесия от вход през
-    // Google — изход само от това устройство, без съобщение (виж utils/legacyGoogle.js)
-    clearLegacyDriveKeys();
-
     // Развален или изтекъл линк за смяна на парола връща с `error=…` в адреса — auth-js нищо не
     // съобщава (3-14б)
     const linkError = takeCloudLinkError();
@@ -79,12 +74,7 @@ export function useSupabaseStorage() {
     const check = async () => {
       try {
         const session = await getCurrentSession();
-        if (isGoogleSession(session)) {
-          selfDisconnectUntilRef.current = Date.now() + 5000;
-          await signOutFromSupabase(); // без връзка хвърля — опитва се пак при следващото отваряне
-        } else if (session?.user) {
-          setConnectedBoth(true);
-        }
+        if (session?.user) setConnectedBoth(true);
       } catch (err) {
         // няма интернет или Supabase не е достъпен
       }
@@ -94,9 +84,7 @@ export function useSupabaseStorage() {
     let subscription;
     try {
       const { data } = supabase.auth.onAuthStateChange((event, session) => {
-        // Сесия от вход през Google (останала от премахнатия Drive) не е вход в Облака, дори да е
-        // валидна — изходът от нея го прави check() по-горе
-        const isConnected = !!session?.user && !isGoogleSession(session);
+        const isConnected = !!session?.user;
         if (!isConnected) {
           const wasConnected = connectedRef.current;
           setConnectedBoth(false);

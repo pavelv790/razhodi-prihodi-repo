@@ -280,13 +280,14 @@ required“ още при зареждането — бял екран): `supaba
 
 Записите на премахнатия Google Drive (`google_drive_token`, `google_drive_settings`, `drive_daily_backup_last`,
 `last_drive_upload_date`, `drive_last_upload_counts`, `drive_deleted_all_profiles`, `drive_existing_copy_answered`,
-`drive_unsynced_change_at`, `cross_service_switch_expected_until`) се трият при всяко стартиране (§7.7).
+`drive_unsynced_change_at`, `cross_service_switch_expected_until`) вече не се четат и не се пишат. Кодът, който ги чистеше при стартиране
+(`legacyGoogle.js`), е махнат на 2026-12-04 (§7.7); ако ги има на устройство, са безобидни остатъци.
 
 ### 5.2.1 sessionStorage ключове
 
 | Ключ | Тип / стойност | Смисъл |
 |---|---|---|
-| — | — | Приложението вече не пише в sessionStorage. Записите на премахнатия Google Drive (`pending_auto_upload_notice_drive`, `google_oauth_pending`) се трият при стартиране (§7.7) |
+| — | — | Приложението вече не пише в sessionStorage. Записите на премахнатия Google Drive (`pending_auto_upload_notice_drive`, `google_oauth_pending`) вече не се чистят от кода (§7.7) |
 
 ### 5.3 Формат на резервното копие (`.json`)
 
@@ -679,21 +680,14 @@ required“ още при зареждането — бял екран): `supaba
   `downloadBackupFileFromSupabase(fileName)` — изтегля избраното.
 - Грешка „няма връзка“ носи белег `network` — авто-качването я пропуска тихо (3-10).
 
-### 7.7 `legacyGoogle.js` — преход след премахването на Google Drive
+### 7.7 (премахнат) `legacyGoogle.js`
 
-Google Drive е премахнат на 2026-12-03 (ключът за Drive важеше ~1 час и не можеше да се подновява
-без сървър — автоматичното качване реално не работеше). Файлът държи само нужното за прехода на
-устройство, на което Drive е бил свързан:
-
-- `clearLegacyDriveKeys()` — трие записите на Drive в localStorage и sessionStorage (списъкът — §5.2,
-  §5.2.1). Ключовете на Облака (`supabase_*`) не се пипат. Вика се при всяко стартиране от
-  `useSupabaseStorage` (на чисто устройство не прави нищо).
-- `isGoogleSession(session)` — Supabase сесията е от вход през Google (`provider_token` или `amr`
-  съдържа `oauth` в access token-а; `amr` се пази при опресняване). `useSupabaseStorage` никога не я
-  брои за вход в Облака (иначе копията биха отивали в папката на Google потребителя), а при старт
-  излиза от нея само на това устройство (`signOutFromSupabase`, `scope: "local"`), без съобщение
-  „връзката беше прекъсната“ (`selfDisconnectUntilRef`). Без интернет изходът не става — опитва се
-  пак при следващото отваряне; дотогава Облакът е „не сте вписани“.
+Файлът беше преходът след премахването на Google Drive (2026-12-03): чистеше записите на Drive в localStorage/sessionStorage при
+всяко стартиране и прекратяваше на устройството Supabase сесия от вход през Google (`isGoogleSession`). **Премахнат на 2026-12-04**
+(решение на потребителя: няма устройства с Google Drive или вход през Google; Google провайдърът в Supabase е изключен).
+`useSupabaseStorage` вече брои за вход в Облака всяка Supabase сесия (`session?.user`). Ако някога се появи устройство със стара Google
+сесия, то ще изглежда вписано в Облака с Google акаунта (копията отиват в неговата папка, не в папката на имейл акаунта) — изход от
+приложението и вход с имейл го оправят; данни не се губят.
 
 ### 7.8 (премахнат) `crossServiceSwitch.js`
 
@@ -726,7 +720,7 @@ Google Drive е премахнат на 2026-12-03 (ключът за Drive ва
 
 ### 7.10 (премахнат) `authSession.js`
 
-`isGoogleSession` е преместена в `legacyGoogle.js` (§7.7), 2026-12-03.
+`isGoogleSession` беше преместена в `legacyGoogle.js` (§7.7) на 2026-12-03 и е премахната заедно с него на 2026-12-04.
 
 ### 7.11 `categoryMatch.js`
 
@@ -860,8 +854,8 @@ onClose={…} z="z-50" className="…карта…">` рисува фона и �
 
 До 2026-12-03 имаше и Google Drive (вход през Google с OAuth в същия Supabase Auth), а двете услуги
 не можеха да са свързани едновременно (`showCrossServiceWarning`, `crossServiceSwitch.js`). Drive е
-премахнат; остава само Облакът — вход с **имейл/парола**. Сесия от вход през Google, останала на
-устройство от Drive, не се брои за вход в Облака и при старт се прекратява на това устройство (§7.7).
+премахнат; остава само Облакът — вход с **имейл/парола**. (До 2026-12-04 сесия от вход през Google, останала на
+устройство от Drive, не се броеше за вход в Облака — проверката е махната, §7.7.)
 
 `useSupabaseStorage` пази `selfDisconnectUntilRef` (5 s) за собствен изход и тогава не показва
 „Връзката с Облака беше прекъсната“.
@@ -1871,7 +1865,7 @@ const [confirmDialog, setConfirmDialog] = useState(null);
 - `65c47ef` — изтрити `googleDrive.js`, `useGoogleDrive.js`, `crossServiceSwitch.js`, `authSession.js`;
   от `App.jsx` — панелът, прозорците („Свързването е отменено“, „Връзката с Google Drive изтече“,
   грешките), авто-качването и ръчното качване/възстановяване за Drive и смяната Облак↔Drive (≈3950 → ≈3600
-  реда). Структурите „по услуга“ остават с ключа `supabase` (§9.1). Преход: `legacyGoogle.js` (§7.7) —
+  реда). Структурите „по услуга“ остават с ключа `supabase` (§9.1). Преход: `legacyGoogle.js` (§7.7; махнат на 2026-12-04) —
   записите на Drive се трият, а Google сесия се прекратява на устройството, без съобщение. Грешката от линк
   от имейл (3-14б) е в `supabaseAuth.js` (§7.5). `vercel.json` — без `googleapis.com` (§2). Ръководство
   1.9.10 — без секция „Google Drive“ (Облакът е секция 19). Затваря С-03 (Google ключът в localStorage).
@@ -1914,6 +1908,9 @@ const [confirmDialog, setConfirmDialog] = useState(null);
   `public/icons.svg` (картина от шаблона, нито един файл не я ползва) — записите в кеша на Service Worker са **13** вместо 14 (преди
   това броят 14 в този раздел включва `icons.svg`); бъндълът е същият (`index-t7JVx5C_.js`, 2 460 825 B). `docs/audit/ПРОВЕРКА_НА_ТЕЛЕФОН.md`
   е отбелязан „ОСТАРЯЛО“ (проверката е направена; файлът се пази, препратките към него остават).
+- Почистване 2 (2026-12-04): `src/utils/legacyGoogle.js` е изтрит, а в `useSupabaseStorage.js` са махнати двете му извиквания (чистенето на
+  ключовете на Drive и изходът от стара Google сесия). Решение на потребителя — няма устройства с Drive/Google вход. Остава `takeCloudLinkError`
+  (`supabaseAuth.js`) — нужен за линковете от имейл. Ръководството не се вдига (няма видима промяна).
 
 **Корекции на по-старите точки в този раздел:**
 - т. 32 и т. 67 — предупреждението в „Изтрий всички данни“: виж 3-03 по-горе.
@@ -1961,7 +1958,6 @@ src/
     supabase.js               # споделен Supabase клиент
     supabaseAuth.js           # signUp/signIn/signOut/getSession/resetPassword, takeCloudLinkError
     supabaseStorage.js        # bucket "finances-backup", именуване, upload/download
-    legacyGoogle.js           # преход след премахването на Google Drive: чистене на ключовете, isGoogleSession (§7.7)
     categoryMatch.js          # категории без значение на главни/малки букви (linkCategories, sameCategory)
     historyNote.js            # месецът на най-старата транзакция (бележка в статистиката)
     monthSums.js              # суми по тип/категория/месец с едно обхождане (Excel, „Месечна статистика“)
